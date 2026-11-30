@@ -2,6 +2,8 @@ name: FriendStore Core · iOS
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/friendstore-core-0.0.1]
   pull_request:
     branches: [main]
 
