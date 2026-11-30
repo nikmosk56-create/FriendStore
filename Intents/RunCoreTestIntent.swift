@@ -15,10 +15,14 @@ public struct RunCoreTestIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let report = try await AppOperations.run(.control, source: .appIntent)
-        guard report.record.outcome == .success else { throw IntentFailure(message: report.summary) }
-        return .result(value: report.summary)
+        .result(value: try await runIntent(.control))
     }
+}
+
+func runIntent(_ kind: OperationKind) async throws -> String {
+    let report = try await AppOperations.run(kind, source: .appIntent)
+    guard report.record.outcome == .success else { throw IntentFailure(message: report.summary) }
+    return report.summary
 }
 
 private struct IntentFailure: LocalizedError {

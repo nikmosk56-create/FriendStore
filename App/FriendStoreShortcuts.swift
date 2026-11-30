@@ -13,5 +13,17 @@ struct FriendStoreShortcuts: AppShortcutsProvider {
             shortTitle: "Выполнить тест",
             systemImageName: "waveform.path.ecg"
         )
+        AppShortcut(
+            intent: TestHTTPSIntent(), phrases: ["Проверь HTTPS в \(.applicationName)"],
+            shortTitle: "Проверить HTTPS", systemImageName: "network"
+        )
+        AppShortcut(
+            intent: TestStorageIntent(), phrases: ["Проверь хранилище в \(.applicationName)"],
+            shortTitle: "Проверить хранилище", systemImageName: "externaldrive"
+        )
+        AppShortcut(
+            intent: RunBackgroundSuiteIntent(), phrases: ["Выполни комплексный тест в \(.applicationName)"],
+            shortTitle: "Комплексный тест", systemImageName: "checklist"
+        )
     }
 }

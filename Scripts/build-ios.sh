@@ -28,6 +28,10 @@ xcodebuild "${project[@]}" -configuration Debug -destination "platform=iOS Simul
 xcrun xcresulttool get test-results summary --path "$result" > "$run_dir/tests.json"
 jq -e '.result == "Passed" and .passedTests > 0 and .failedTests == 0' "$run_dir/tests.json" >/dev/null
 jq '{result, passedTests, failedTests, skippedTests}' "$run_dir/tests.json"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    jq -r '"XCTest на симуляторе iPhone — пройдено \(.passedTests), ошибок \(.failedTests), пропущено \(.skippedTests)."' \
+        "$run_dir/tests.json" >> "$GITHUB_STEP_SUMMARY"
+fi
 
 xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform=iOS' \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build

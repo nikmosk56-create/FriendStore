@@ -1,13 +1,14 @@
 import Foundation
 
 public enum OperationKind: String, Codable, Sendable {
-    case control, storage, https
+    case control, storage, https, combined
 
     public var title: String {
         switch self {
         case .control: "Контрольная операция"
         case .storage: "Локальное хранилище"
         case .https: "HTTPS-соединение"
+        case .combined: "Комплексный тест"
         }
     }
 }
@@ -24,7 +25,7 @@ public enum LaunchSource: String, Codable, Sendable {
 }
 
 public enum RunOutcome: String, Codable, Sendable {
-    case running, success, failure, busy, timedOut, cancelled, interrupted
+    case running, success, failure, busy, timedOut, cancelled, interrupted, skipped
 
     public var title: String {
         switch self {
@@ -35,6 +36,7 @@ public enum RunOutcome: String, Codable, Sendable {
         case .timedOut: "Время истекло"
         case .cancelled: "Отменено"
         case .interrupted: "Завершение не зафиксировано"
+        case .skipped: "Пропущено"
         }
     }
 }
@@ -48,6 +50,8 @@ public struct RunRecord: Codable, Identifiable, Sendable, Equatable {
     public var durationMilliseconds: Double?
     public var outcome: RunOutcome
     public var detail: String
+    // Absent in 0.0.1 journals and in calls rejected before a stage starts.
+    public var stages: [StageRecord]?
 
     public init(kind: OperationKind, source: LaunchSource) {
         id = UUID()
