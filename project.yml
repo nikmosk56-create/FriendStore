@@ -1,0 +1,90 @@
+name: FriendStoreCore
+options:
+  bundleIdPrefix: org.friendstore
+  developmentLanguage: ru
+  deploymentTarget:
+    iOS: "26.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targetTemplates:
+  Module:
+    platform: iOS
+    type: framework
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+
+targets:
+  FriendStoreModels:
+    templates: [Module]
+    sources: [Models]
+  FriendStoreKit:
+    templates: [Module]
+    sources: [Core]
+    dependencies:
+      - target: FriendStoreModels
+  FriendStoreIntents:
+    templates: [Module]
+    sources: [Intents]
+    dependencies:
+      - target: FriendStoreKit
+      - target: FriendStoreModels
+      - sdk: AppIntents.framework
+  FriendStoreViews:
+    templates: [Module]
+    sources: [Views]
+    dependencies:
+      - target: FriendStoreKit
+      - target: FriendStoreModels
+  FriendStoreCore:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Resources
+        excludes: [Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.friendstore.core
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - target: FriendStoreViews
+      - target: FriendStoreIntents
+      - target: FriendStoreKit
+      - target: FriendStoreModels
+      - sdk: AppIntents.framework
+  FriendStoreCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: FriendStoreCore
+      - target: FriendStoreKit
+        embed: false
+      - target: FriendStoreModels
+        embed: false
+      - target: FriendStoreIntents
+        embed: false
+
+schemes:
+  FriendStoreCore:
+    build:
+      targets:
+        FriendStoreCore: all
+    test:
+      config: Debug
+      targets: [FriendStoreCoreTests]
