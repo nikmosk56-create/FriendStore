@@ -3,6 +3,7 @@ import FriendStoreIntents
 import FriendStoreKit
 import FriendStoreModels
 import FriendStoreProfiles
+import FriendStoreRegistry
 import XCTest
 
 final class RunCoreTestIntentTests: XCTestCase {
@@ -11,7 +12,7 @@ final class RunCoreTestIntentTests: XCTestCase {
         XCTAssertEqual(TestStorageIntent.supportedModes, .background)
         XCTAssertEqual(RunBackgroundSuiteIntent.supportedModes, .background)
         _ = try await TestStorageIntent().perform()
-        let latest = try await OperationRunner.shared.records().first
+        let latest = try await OperationRunner.shared.records().first { $0.kind == .storage }
         XCTAssertEqual(latest?.source, .appIntent)
         XCTAssertEqual(latest?.kind, .storage)
         XCTAssertEqual(latest?.outcome, .success)
@@ -31,12 +32,22 @@ final class RunCoreTestIntentTests: XCTestCase {
         #endif
     }
 
+    func testBatchIntentReturnsSummaryAndJournalsItsSource() async throws {
+        XCTAssertEqual(CheckAllProfilesIntent.supportedModes, .background)
+        let value = try await CheckAllProfilesIntent().perform()
+        XCTAssertTrue(try XCTUnwrap(value.value).contains("Проверено записей"))
+        let rows = try await OperationRunner.shared.records()
+        let batch = try XCTUnwrap(rows.first { $0.kind == .registry })
+        XCTAssertEqual(batch.source, .appIntent)
+        XCTAssertNotNil(batch.durationMilliseconds)
+    }
+
     func testIntentReturnsTextAndPersistsItsSource() async throws {
         XCTAssertEqual(RunCoreTestIntent.supportedModes, .background)
         let before = try await OperationRunner.shared.records().first?.id
         let result = try await RunCoreTestIntent().perform()
         let records = try await OperationRunner.shared.records()
-        let last = try XCTUnwrap(records.first)
+        let last = try XCTUnwrap(records.first { $0.kind == .control })
         XCTAssertNotEqual(last.id, before)
         XCTAssertEqual(last.source, .appIntent)
         XCTAssertEqual(last.kind, .control)

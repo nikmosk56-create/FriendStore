@@ -27,6 +27,7 @@ public actor OperationRunner {
     private let budget: Duration
     private let work: ProbeWork
     private var activeID: UUID?
+    private var activeChecks: Set<UUID> = []
 
     init(directory: URL, budget: Duration = .seconds(8), work: ProbeWork? = nil) {
         file = JournalFile(directory: directory)
@@ -38,7 +39,7 @@ public actor OperationRunner {
         var records: [RunRecord]
         do { records = try file.read() } catch { throw JournalError.read(error.localizedDescription) }
         var recovered = false
-        for index in records.indices where records[index].outcome == .running && records[index].id != activeID {
+        for index in records.indices where records[index].outcome == .running && records[index].id != activeID && !activeChecks.contains(records[index].id) {
             records[index].outcome = .interrupted
             records[index].detail = "Начало сохранено, итог отсутствует. Причина и длительность неизвестны."
             if var stages = records[index].stages, let active = stages.firstIndex(where: { $0.result.outcome == .running }) {
@@ -54,11 +55,12 @@ public actor OperationRunner {
     public func export() throws -> Data { try JournalFile.encode(records()) }
 
     public func clear() throws {
-        guard activeID == nil else { throw JournalError.active }
+        guard activeID == nil, activeChecks.isEmpty else { throw JournalError.active }
         try save([])
     }
 
     public func run(_ kind: OperationKind, source: LaunchSource) async throws -> RunRecord {
+        guard !kind.plan.isEmpty else { throw JournalError.missingRecord }
         var history = try records()
         var record = RunRecord(kind: kind, source: source)
         if activeID != nil {
@@ -120,6 +122,7 @@ public actor OperationRunner {
             switch kind {
             case .control, .https: record.detail = stages.last?.result.detail ?? ""
             case .storage: record.detail = "Файл записан, прочитан без изменений и удалён."
+            case .ownProfile, .registry: throw JournalError.missingRecord
             case .combined: record.detail = "Файловая и сетевая проверки завершены. Подробности сохранены по этапам."
             }
         }
@@ -127,6 +130,33 @@ public actor OperationRunner {
         record.durationMilliseconds = start.duration(to: clock.now).elapsedMilliseconds
         try replace(record)
         return record
+    }
+
+    public func check<Value: Sendable>(_ kind: OperationKind, source: LaunchSource,
+                                       operation: @Sendable () async throws -> (Value, StageResult)) async throws -> Value {
+        var record = RunRecord(kind: kind, source: source)
+        var history = try records()
+        let start = ContinuousClock.now
+        try insert(record, into: &history)
+        activeChecks.insert(record.id)
+        defer { activeChecks.remove(record.id) }
+        let result: Result<(Value, StageResult), Error>
+        do {
+            try Task.checkCancellation()
+            result = .success(try await operation())
+        } catch { result = .failure(error) }
+        switch result {
+        case .success((_, let stage)):
+            record.outcome = stage.outcome
+            record.detail = stage.detail
+        case .failure(let error):
+            record.outcome = error is CancellationError ? .cancelled : .failure
+            record.detail = error.localizedDescription
+        }
+        record.finishedAt = Date()
+        record.durationMilliseconds = start.duration(to: .now).elapsedMilliseconds
+        try replace(record)
+        return try result.get().0
     }
 
     private func replace(_ record: RunRecord) throws {

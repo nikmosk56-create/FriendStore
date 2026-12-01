@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ProfileError: LocalizedError, Equatable {
+public enum ProfileError: String, LocalizedError, Codable, Equatable {
     case missing, unreadable, malformed
 
     public var errorDescription: String? {
@@ -15,7 +15,6 @@ public enum ProfileError: LocalizedError, Equatable {
 public struct ProfileMetadata: Equatable, Sendable {
     public let creation: Date
     public let expiration: Date
-    static let warningInterval: TimeInterval = 24 * 3600
     static let sizeLimit = 4 * 1024 * 1024
 
     public func remaining(at now: Date) -> TimeInterval {
@@ -50,16 +49,28 @@ public struct ProfileMetadata: Equatable, Sendable {
     }
 
     public static func decode(_ data: Data) throws -> Self {
+        try importFields(data).metadata
+    }
+
+    public static func importFields(_ data: Data) throws -> (metadata: Self, bundlePattern: String?) {
         guard (1...sizeLimit).contains(data.count) else { throw ProfileError.malformed }
         let payload = try ProfileEnvelope.payload(data)
         struct Fields: Decodable {
             let CreationDate: Date
             let ExpirationDate: Date
+            // Only the application identifier is requested from Entitlements.
+            struct EntitlementsFields: Decodable {
+                let identifier: String?
+                enum CodingKeys: String, CodingKey { case identifier = "application-identifier" }
+            }
+            let Entitlements: EntitlementsFields?
         }
         guard let fields = try? PropertyListDecoder().decode(Fields.self, from: payload),
               fields.CreationDate.timeIntervalSinceReferenceDate.isFinite,
               fields.ExpirationDate.timeIntervalSinceReferenceDate.isFinite,
               fields.CreationDate < fields.ExpirationDate else { throw ProfileError.malformed }
-        return Self(creation: fields.CreationDate, expiration: fields.ExpirationDate)
+        let segments = fields.Entitlements?.identifier?.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let pattern = segments?.count == 2 ? segments.map { String($0[1]) } : nil
+        return (Self(creation: fields.CreationDate, expiration: fields.ExpirationDate), pattern)
     }
 }

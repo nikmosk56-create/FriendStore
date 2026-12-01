@@ -6,6 +6,18 @@ build_dir="$PWD/build"
 mkdir -p "$build_dir"
 run_dir=$(mktemp -d "$build_dir/run.XXXXXX")
 
+# Expose compiler/test diagnostics in the public Actions annotations on failure.
+build_or_report() {
+    local log="$run_dir/xcode.log"
+    if "$@" 2>&1 | tee "$log"; then
+        return 0
+    fi
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+        awk '/error:|XCTAssert|failed \(/ && n++ < 8 { gsub(/%/, "%25"); print "::error::" $0 }' "$log"
+    fi
+    return 1
+}
+
 xcodebuild -version
 xcodegen --version
 xcodegen generate --spec project.yml
@@ -23,7 +35,7 @@ fi
 
 project=(-project FriendStoreCore.xcodeproj -scheme FriendStoreCore -derivedDataPath "$build_dir/DerivedData")
 result="$run_dir/Tests.xcresult"
-xcodebuild "${project[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$simulator_id" \
+build_or_report xcodebuild "${project[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$simulator_id" \
     -parallel-testing-enabled NO -resultBundlePath "$result" test
 xcrun xcresulttool get test-results summary --path "$result" > "$run_dir/tests.json"
 jq -e '.result == "Passed" and .passedTests > 0 and .failedTests == 0' "$run_dir/tests.json" >/dev/null
@@ -33,7 +45,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         "$run_dir/tests.json" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform=iOS' \
+build_or_report xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform=iOS' \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
 app="$build_dir/DerivedData/Build/Products/Release-iphoneos/FriendStoreCore.app"
