@@ -7,9 +7,10 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v13)],
     products: [.library(name: "FriendStoreKit", targets: ["FriendStoreKit"])],
     targets: [
+        .target(name: "FriendStoreProfiles", path: "Profiles"),
         .target(name: "FriendStoreModels", path: "Models"),
         .target(name: "FriendStoreKit", dependencies: ["FriendStoreModels"], path: "Core"),
-        .testTarget(name: "FriendStoreCoreTests", dependencies: ["FriendStoreKit", "FriendStoreModels"],
+        .testTarget(name: "FriendStoreCoreTests", dependencies: ["FriendStoreKit", "FriendStoreModels", "FriendStoreProfiles"],
                     path: "Tests/Core")
     ]
 )
