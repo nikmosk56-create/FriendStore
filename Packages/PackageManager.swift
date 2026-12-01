@@ -1,0 +1,112 @@
+import Foundation
+import FriendStoreRegistry
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+internal import COpenSSL
+#endif
+
+public enum PackageDigest {
+    public static func sha256(_ data: Data) -> String {
+        #if canImport(CryptoKit)
+        let bytes = Array(SHA256.hash(data: data))
+        #else
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = data.withUnsafeBytes { SHA256($0.bindMemory(to: UInt8.self).baseAddress, $0.count, &bytes) }
+        #endif
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func valid(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
+public actor PackageManager {
+    public static let maximumSize = 96 * 1024 * 1024
+    #if os(iOS)
+    public static let shared = PackageManager(directory: URL.cachesDirectory.appendingPathComponent("FriendStorePackages"))
+    #endif
+    private let directory: URL
+    private let transport: any HTTPSFetching
+    private var active = Set<URL>()
+    private let fm = FileManager.default
+
+    public init(directory: URL, transport: any HTTPSFetching = HTTPSClient()) {
+        self.directory = directory
+        self.transport = transport
+    }
+
+    public func obtain(_ release: AppRelease, bundleID: String) async throws -> PackageReceipt {
+        guard let expected = release.sha256, PackageDigest.valid(expected) else { throw PackageError.checksum }
+        guard (1...Self.maximumSize).contains(release.size) else { throw PackageError.size }
+        guard HTTPSClient.permitted(release.url) else { throw PackageError.insecureURL }
+        try maintain()
+        try Task.checkCancellation()
+        let destination = cacheURL(expected)
+        if (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) == release.size,
+           let data = try? Data(contentsOf: destination, options: .mappedIfSafe), PackageDigest.sha256(data) == expected {
+            return try receipt(data, release: release, digest: expected, bundleID: bundleID)
+        }
+        let temp = directory.appendingPathComponent(UUID().uuidString + ".partial")
+        guard fm.createFile(atPath: temp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        active.insert(temp)
+        defer { active.remove(temp); try? fm.removeItem(at: temp) }
+        try Task.checkCancellation()
+        _ = try await transport.fetch(release.url, limit: release.size, into: temp, timeout: 120)
+        try Task.checkCancellation()
+        guard try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize == release.size else { throw PackageError.size }
+        let data = try Data(contentsOf: temp, options: .mappedIfSafe)
+        guard PackageDigest.sha256(data) == expected else { throw PackageError.checksum }
+        let verified = try receipt(data, release: release, digest: expected, bundleID: bundleID)
+        try Task.checkCancellation()
+        if fm.fileExists(atPath: destination.path) { try data.write(to: destination, options: .atomic) }
+        else { try fm.moveItem(at: temp, to: destination) }
+        try maintain(keeping: destination)
+        return verified
+    }
+
+    private func receipt(_ data: Data, release: AppRelease, digest: String, bundleID: String) throws -> PackageReceipt {
+        let info = try MetadataImport.ipa(data).metadata
+        guard info.bundleID == bundleID, let actual = AppVersion(info.version), actual == AppVersion(release.version) else {
+            throw PackageError.identity
+        }
+        return PackageReceipt(sha256: digest, size: release.size, metadata: info, verifiedAt: .now)
+    }
+
+    public func export(_ receipt: PackageReceipt) throws -> URL {
+        guard PackageDigest.valid(receipt.sha256), (1...Self.maximumSize).contains(receipt.size) else { throw PackageError.checksum }
+        let url = cacheURL(receipt.sha256)
+        guard (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == receipt.size else { throw PackageError.unavailable }
+        guard PackageDigest.sha256(try Data(contentsOf: url, options: .mappedIfSafe)) == receipt.sha256 else {
+            throw PackageError.checksum
+        }
+        return url
+    }
+
+    private func cacheURL(_ hash: String) -> URL { directory.appendingPathComponent(hash + ".ipa") }
+
+    public func maintain(keeping retained: URL? = nil) throws {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
+        var packages: [(URL, Int, Date)] = []
+        for url in files where !active.contains(url) {
+            if url.pathExtension == "partial" { try fm.removeItem(at: url) }
+            else if url.pathExtension == "ipa" {
+                let values = try url.resourceValues(forKeys: keys)
+                packages.append((url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast))
+            }
+        }
+        var bytes = 0
+        let order = packages.sorted {
+            if ($0.0 == retained) != ($1.0 == retained) { return $0.0 == retained }
+            return $0.2 > $1.2
+        }
+        for (url, size, date) in order {
+            if url != retained && (bytes + size > 2 * Self.maximumSize || date.timeIntervalSinceNow < -7 * 86_400) {
+                try fm.removeItem(at: url)
+            } else { bytes += size }
+        }
+    }
+}

@@ -79,11 +79,31 @@ public actor RegistryStore {
             guard state.entries.count < 256 else { throw RegistryError.full }
             key = UUID()
         }
-        let entry = RegistryEntry(id: key, metadata: info, checkedAt: now)
+        var entry = RegistryEntry(id: key, metadata: info, checkedAt: now)
+        if let prior = state.entries.first(where: { $0.id == key }),
+           prior.metadata.bundleID == info.bundleID, let previous = prior.updates {
+            entry.updates = prior.metadata.version == info.version ? previous : UpdateBinding(source: previous.source)
+        }
         if let index = state.entries.firstIndex(where: { $0.id == key }) { state.entries[index] = entry }
         else { state.entries.append(entry) }
         try save(state)
         return key
+    }
+
+    public func bind(_ id: UUID, to source: UpdateSource?) throws {
+        var state = try snapshot()
+        guard let index = state.entries.firstIndex(where: { $0.id == id }) else { throw RegistryError.notFound }
+        if state.entries[index].updates?.source == source { return }
+        state.entries[index].updates = source.map(UpdateBinding.init)
+        try save(state)
+    }
+
+    public func commit(_ binding: UpdateBinding, for id: UUID) throws {
+        var state = try snapshot()
+        guard let index = state.entries.firstIndex(where: { $0.id == id }),
+              state.entries[index].updates?.generation == binding.generation else { throw RegistryError.changed }
+        state.entries[index].updates = binding
+        try save(state)
     }
 
     public func remove(_ id: UUID) throws {
@@ -126,6 +146,11 @@ public actor RegistryStore {
                 info.expiration = state.entries[index].metadata.expiration
             }
             state.entries[index].profileError = issue
+        }
+        let old = state.entries[index]
+        if old.metadata.bundleID != info.bundleID { state.entries[index].updates = nil }
+        else if old.metadata.version != info.version, let binding = old.updates {
+            state.entries[index].updates = UpdateBinding(source: binding.source)
         }
         state.entries[index].metadata = info
         for i in state.entries.indices where all || i == index { state.entries[i].checkedAt = now }

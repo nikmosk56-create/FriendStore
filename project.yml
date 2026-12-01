@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "0.0.4"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.0.5"
+    CURRENT_PROJECT_VERSION: "5"
 
 targetTemplates:
   Module:
@@ -45,10 +45,25 @@ targets:
       - target: FriendStoreKit
       - target: FriendStoreModels
       - sdk: libz.tbd
+  FriendStorePackages:
+    templates: [Module]
+    sources: [Packages]
+    dependencies:
+      - target: FriendStoreRegistry
+  FriendStoreUpdates:
+    templates: [Module]
+    sources: [Updates]
+    dependencies:
+      - target: FriendStorePackages
+      - target: FriendStoreRegistry
+      - target: FriendStoreKit
+      - target: FriendStoreModels
   FriendStoreIntents:
     templates: [Module]
     sources: [Intents]
     dependencies:
+      - target: FriendStoreUpdates
+      - target: FriendStorePackages
       - target: FriendStoreRegistry
       - target: FriendStoreProfiles
       - target: FriendStoreKit
@@ -58,6 +73,8 @@ targets:
     templates: [Module]
     sources: [Views]
     dependencies:
+      - target: FriendStoreUpdates
+      - target: FriendStorePackages
       - target: FriendStoreRegistry
       - target: FriendStoreProfiles
       - target: FriendStoreKit
@@ -76,6 +93,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
+      - target: FriendStoreUpdates
+      - target: FriendStorePackages
       - target: FriendStoreRegistry
       - target: FriendStoreProfiles
       - target: FriendStoreViews
@@ -92,6 +111,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: FriendStoreCore
+      - target: FriendStoreUpdates
+        embed: false
+      - target: FriendStorePackages
+        embed: false
       - target: FriendStoreRegistry
         embed: false
       - target: FriendStoreProfiles

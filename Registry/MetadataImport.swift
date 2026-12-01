@@ -54,7 +54,7 @@ public enum MetadataImport {
         return ImportedMetadata(metadata: metadata, bundlePattern: fields.bundlePattern)
     }
 
-    static func ipa(_ data: Data) throws -> ImportedMetadata {
+    public static func ipa(_ data: Data) throws -> ImportedMetadata {
         let archive = try IPAArchive(data)
         struct Info: Decodable {
             let CFBundleIdentifier: String

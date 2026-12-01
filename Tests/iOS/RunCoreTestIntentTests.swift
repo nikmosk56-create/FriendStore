@@ -42,6 +42,14 @@ final class RunCoreTestIntentTests: XCTestCase {
         XCTAssertNotNil(batch.durationMilliseconds)
     }
 
+    func testBackgroundUpdateIntentUsesJournalWithoutAnySource() async throws {
+        XCTAssertEqual(CheckUpdatesIntent.supportedModes, .background)
+        let response = try await CheckUpdatesIntent().perform()
+        XCTAssertFalse(try XCTUnwrap(response.value).isEmpty)
+        let rows = try await OperationRunner.shared.records()
+        XCTAssertTrue(rows.contains { $0.kind == .updateCheck && $0.source == .appIntent })
+    }
+
     func testIntentReturnsTextAndPersistsItsSource() async throws {
         XCTAssertEqual(RunCoreTestIntent.supportedModes, .background)
         let before = try await OperationRunner.shared.records().first?.id

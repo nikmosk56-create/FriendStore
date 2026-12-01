@@ -1,7 +1,7 @@
 import Foundation
 
 public enum OperationKind: String, Codable, Sendable {
-    case control, storage, https, combined, ownProfile, registry
+    case control, storage, https, combined, ownProfile, registry, updateCheck, packageDownload
 
     public var title: String {
         switch self {
@@ -11,6 +11,8 @@ public enum OperationKind: String, Codable, Sendable {
         case .combined: "Комплексный тест"
         case .ownProfile: "Профиль FriendStore"
         case .registry: "Проверка реестра"
+        case .updateCheck: "Проверка обновлений"
+        case .packageDownload: "Загрузка обновления"
         }
     }
 }
@@ -53,6 +55,7 @@ public struct RunRecord: Codable, Identifiable, Sendable, Equatable {
     public var outcome: RunOutcome
     public var detail: String
     // Absent in 0.0.1 journals and in calls rejected before a stage starts.
+    public var registryEntryID: UUID?
     public var stages: [StageRecord]?
 
     public init(kind: OperationKind, source: LaunchSource) {
