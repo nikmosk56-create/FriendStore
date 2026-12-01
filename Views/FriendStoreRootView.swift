@@ -2,6 +2,7 @@ import Combine
 import FriendStoreKit
 import FriendStoreModels
 import FriendStoreProfiles
+import FriendStoreRegistry
 import Observation
 import SwiftUI
 
@@ -17,7 +18,27 @@ final class DashboardModel {
     private(set) var profile: ProfileCheck?
 
     func refreshProfile() async {
-        profile = await ProfileMonitor.shared.check()
+        do { profile = try await RegistryChecks.shared.own(source: .application) }
+        catch { message = error.localizedDescription }
+        await refreshRegistry()
+    }
+
+    private(set) var registry: RegistrySnapshot?
+    private var registryRevision = 0
+
+    func refreshRegistry() async {
+        registryRevision += 1
+        let requested = registryRevision
+        do {
+            let snapshot = try await RegistryStore.shared.snapshot()
+            if requested == registryRevision { registry = snapshot }
+        } catch { message = error.localizedDescription }
+    }
+
+    func updateWarnings() async {
+        do { _ = try await RegistryChecks.updateWarnings() }
+        catch { message = error.localizedDescription }
+        await refreshRegistry()
     }
 
     func refresh() async {
@@ -68,6 +89,7 @@ public struct FriendStoreRootView: View {
             Tab("Диагностика", systemImage: "stethoscope") { NavigationStack { DiagnosticsView() } }
             Tab("Журнал", systemImage: "list.bullet.rectangle") { NavigationStack { JournalView() } }
             Tab("Настройки", systemImage: "gearshape") { NavigationStack { SettingsView() } }
+            Tab("Приложения", systemImage: "square.stack.3d.up") { NavigationStack { RegistryView() } }
         }
         .environment(model)
         .environment(\.locale, Locale(identifier: "ru"))
@@ -79,6 +101,9 @@ public struct FriendStoreRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: OperationRunner.journalChanged).receive(on: RunLoop.main)) { _ in
             Task { await model.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: RegistryStore.changed).receive(on: RunLoop.main)) { _ in
+            Task { await model.refreshRegistry() }
         }
         .alert("FriendStore Core", isPresented: Binding(
             get: { model.message != nil },

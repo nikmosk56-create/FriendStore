@@ -1,4 +1,4 @@
-# Архитектура 0.0.3
+# Архитектура 0.0.4
 
 ```mermaid
 flowchart LR
@@ -8,9 +8,17 @@ flowchart LR
     Service --> Runner["OperationRunner"]
     Service --> Notifications["UserNotifications"]
     Shortcuts --> ProfileIntent["Интент проверки профиля"]
-    ProfileIntent --> Monitor["FriendStoreProfiles"]
-    Views --> Monitor
-    Monitor --> Notifications
+    ProfileIntent --> Checks["RegistryChecks"]
+    Shortcuts --> Batch["CheckAllProfilesIntent"]
+    Batch --> Checks
+    Views --> Checks
+    Checks --> Runner
+    Checks --> Registry["RegistryStore"]
+    Registry --> Profiles["FriendStoreProfiles"]
+    Views --> Import["MetadataImport и IPAArchive"]
+    Import --> Profiles
+    Import --> Registry
+    Checks --> Notifications
     Runner --> Probe["Контрольная операция, хранилище или HTTPS"]
     Runner --> Journal["Локальный журнал JSON"]
 ```
@@ -18,10 +26,11 @@ flowchart LR
 | Каталог | Ответственность |
 | --- | --- |
 | `App/` | Точка входа, показ уведомлений на переднем плане, регистрация пакета интентов и команды через `AppShortcutsProvider`. |
-| `Views/` | Модуль `FriendStoreViews`. Четыре вкладки, состояние интерфейса на главном акторе, просмотр записей, экспорт и системное разрешение уведомлений. |
+| `Views/` | Модуль `FriendStoreViews`. Пять вкладок, состояние интерфейса на главном акторе, просмотр записей, экспорт и системное разрешение уведомлений. |
 | `Core/` | Модуль `FriendStoreKit`. Исполнитель, диагностические операции, файловый журнал и адаптер UserNotifications для iOS. |
 | `Intents/` | Модуль `FriendStoreIntents`. Контрольный, HTTPS-, файловый и комплексный интенты используют один исполнитель. `AppIntentsPackage` регистрирует модуль в приложении. |
-| `Profiles/` | Чтение дат встроенного профиля, расчёт остатка и одно напоминание об окончании. [Схема и испытания](PROFILE-ARCHITECTURE.md) |
+| `Registry/` | Модуль FriendStoreRegistry, реестр и безопасный импорт, собственная и пакетная проверки, планирование уведомлений. [Модель и потоки данных](REGISTRY.md) |
+| `Profiles/` | Анализатор CMS, метаданные и правила расчёта времени. [Схема и испытания](PROFILE-ARCHITECTURE.md) |
 | `Models/` | Модуль `FriendStoreModels`. Типы операции, источника и исхода, а также сериализуемая запись `RunRecord`. |
 | `Resources/` | Метаданные приложения, адаптивный цвет, иконка и шрифт для числового показателя длительности. Лицензия шрифта находится рядом с ним. |
 | `Tests/` | Общие XCTest для ядра и iOS-тест прямого вызова интента. Схема Xcode включает обе группы. |

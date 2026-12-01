@@ -1,5 +1,6 @@
 import FriendStoreKit
 import FriendStoreProfiles
+import FriendStoreRegistry
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -35,6 +36,21 @@ struct SettingsView: View {
                 Text("Уведомления")
             } footer: {
                 Text("iOS может показать результат после завершения теста. Запись в журнале сохраняется при любом разрешении.")
+            }
+            Section("Предупреждения о сроках") {
+                ForEach([48, 24, 6], id: \.self) { hours in
+                    Toggle("За \(hours) ч", isOn: Binding(
+                        get: { model.registry?.thresholds.contains(hours) == true },
+                        set: { enabled in
+                            Task {
+                                do {
+                                    try await RegistryStore.shared.setThreshold(hours, enabled: enabled)
+                                    await model.updateWarnings()
+                                } catch { model.message = error.localizedDescription }
+                            }
+                        }
+                    ))
+                }
             }
             Section("Профиль этого приложения") {
                 if let profile = model.profile {
