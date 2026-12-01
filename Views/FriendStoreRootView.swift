@@ -1,6 +1,7 @@
 import Combine
 import FriendStoreKit
 import FriendStoreModels
+import FriendStorePackages
 import FriendStoreProfiles
 import FriendStoreRegistry
 import Observation
@@ -97,6 +98,7 @@ public struct FriendStoreRootView: View {
             if phase == .active {
                 await model.refresh()
                 await model.refreshProfile()
+                do { try await PackageManager.shared.maintain() } catch { model.message = error.localizedDescription }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: OperationRunner.journalChanged).receive(on: RunLoop.main)) { _ in

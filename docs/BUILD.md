@@ -3,9 +3,9 @@
 ## Через GitHub Actions
 
 1. Откройте вкладку **Actions** в репозитории FriendStore и выберите **FriendStore Core · iOS**. Кнопка **Run workflow** появится, когда файл workflow окажется в ветке по умолчанию и Actions будет включён.
-2. Выберите ветку с нужными изменениями и нажмите **Run workflow**. В публичном репозитории сборка также запускается на Pull Request в `main` и при push в `feat/friendstore-core-0.0.4`.
+2. Выберите ветку с нужными изменениями и нажмите **Run workflow**. В публичном репозитории сборка также запускается на Pull Request в `main` и при push в `feat/friendstore-core-0.0.5`.
 3. Дождитесь успешного завершения задания `build`. В журнале выполнения видны версии Xcode и XcodeGen, итог XCTest и путь к IPA.
-4. В разделе **Artifacts** скачайте `FriendStoreCore-0.0.4-unsigned` и распакуйте внешний ZIP. Внутри будет `FriendStoreCore-0.0.4.ipa`. Срок хранения артефакта — одни сутки.
+4. В разделе **Artifacts** скачайте `FriendStoreCore-0.0.5-unsigned` и распакуйте внешний ZIP. Внутри будет `FriendStoreCore-0.0.5.ipa`. Срок хранения артефакта — одни сутки.
 
 Workflow использует стандартный `macos-15-intel`. GitHub предоставляет стандартные hosted runners бесплатно для публичных репозиториев. В приватном репозитории macOS расходует включённую квоту быстрее Linux. Для нулевого бюджета запускайте сборку там только при доступной бесплатной квоте и включённой блокировке платного расхода в настройках биллинга владельца. Учитывайте и квоту хранилища артефактов. Автоматическая сборка PR включена только для публичных репозиториев. [Условия GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
@@ -19,7 +19,7 @@ Workflow использует стандартный `macos-15-intel`. GitHub п
 
 ## На компьютере разработчика
 
-На Linux со Swift 6.2.x и заголовками zlib (пакет zlib1g-dev в Ubuntu) тесты ядра запускаются из корня проекта.
+На Linux со Swift 6.2.x и заголовками zlib и OpenSSL (пакеты zlib1g-dev и libssl-dev в Ubuntu) тесты ядра запускаются из корня проекта.
 
 ```sh
 swift test

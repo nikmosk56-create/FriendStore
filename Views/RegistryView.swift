@@ -1,4 +1,5 @@
 import FriendStoreRegistry
+import FriendStoreUpdates
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,6 +13,7 @@ struct RegistryFormItem: Identifiable {
 struct RegistryView: View {
     @Environment(DashboardModel.self) private var model
     @State private var form: RegistryFormItem?
+    @State private var checkingUpdates = false
     @State private var importing = false
     @State private var busy = false
     @State private var ascending = true
@@ -33,9 +35,17 @@ struct RegistryView: View {
                     }
                 }
                 .disabled(busy)
+                Button("Проверить обновления", systemImage: "arrow.down.circle") {
+                    Task {
+                        checkingUpdates = true
+                        defer { checkingUpdates = false }
+                        do { model.message = try await UpdateManager.shared.checkAll(source: .application) }
+                        catch { model.message = error.localizedDescription }
+                    }
+                }.disabled(checkingUpdates)
                 Section {
                     ForEach(ascending ? state.sortedEntries : Array(state.sortedEntries.reversed())) { entry in
-                        RegistryCard(entry: entry)
+                        NavigationLink { UpdateDetail(id: entry.id) } label: { RegistryCard(entry: entry) }
                             .swipeActions {
                                 if entry.id != RegistryStore.ownID {
                                     Button("Удалить", role: .destructive) { deleting = entry }
@@ -110,6 +120,9 @@ private struct RegistryCard: View {
                     Text("До \(expiration.formatted(date: .numeric, time: .shortened)) · \(remainingLabel(remaining))")
                 }
                 Text(entry.metadata.source.title + (entry.metadata.version.isEmpty ? "" : " · " + entry.metadata.version))
+                if let release = entry.updates?.release, UpdateManager.newer(release, than: entry.metadata.version) == true {
+                    Label("Доступно обновление \(release.version)", systemImage: "arrow.down.circle").foregroundStyle(.tint)
+                }
                 if entry.metadata.source != .installed { Text("Установка на устройстве не подтверждена") }
                 if let date = entry.checkedAt { Text("Проверено \(date.formatted(date: .numeric, time: .shortened))") }
             }

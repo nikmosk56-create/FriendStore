@@ -22,6 +22,10 @@ struct FriendStoreShortcuts: AppShortcutsProvider {
             shortTitle: "Проверить хранилище", systemImageName: "externaldrive"
         )
         AppShortcut(
+            intent: CheckUpdatesIntent(), phrases: ["Проверь обновления в \(.applicationName)"],
+            shortTitle: "Проверить обновления", systemImageName: "arrow.down.circle"
+        )
+        AppShortcut(
             intent: CheckAllProfilesIntent(), phrases: ["Проверь все профили в \(.applicationName)"],
             shortTitle: "Проверить все профили", systemImageName: "square.stack.3d.up"
         )

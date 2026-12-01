@@ -2,7 +2,7 @@ import Foundation
 @testable import FriendStoreRegistry
 import XCTest
 
-private struct ZIPItem {
+struct ZIPItem {
     let path: String
     let data: Data
     var mode = 0x8000
@@ -15,7 +15,7 @@ private struct ZIPItem {
 }
 
 // Stored ZIP fixture with real local headers, CRCs, offsets and central directory.
-private func storedArchive(_ items: [ZIPItem]) -> Data {
+func storedArchive(_ items: [ZIPItem]) -> Data {
     func le(_ value: Int, _ count: Int) -> Data {
         Data((0..<count).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) })
     }

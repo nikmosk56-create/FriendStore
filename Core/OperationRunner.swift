@@ -123,7 +123,7 @@ public actor OperationRunner {
             switch kind {
             case .control, .https: record.detail = stages.last?.result.detail ?? ""
             case .storage: record.detail = "Файл записан, прочитан без изменений и удалён."
-            case .ownProfile, .registry: throw JournalError.unsupportedOperation
+            case .ownProfile, .registry, .updateCheck, .packageDownload: throw JournalError.unsupportedOperation
             case .combined: record.detail = "Файловая и сетевая проверки завершены. Подробности сохранены по этапам."
             }
         }
@@ -133,9 +133,10 @@ public actor OperationRunner {
         return record
     }
 
-    public func check<Value: Sendable>(_ kind: OperationKind, source: LaunchSource,
+    public func check<Value: Sendable>(_ kind: OperationKind, source: LaunchSource, entryID: UUID? = nil,
                                        operation: @Sendable () async throws -> (Value, StageResult)) async throws -> Value {
         var record = RunRecord(kind: kind, source: source)
+        record.registryEntryID = entryID
         var history = try records()
         let start = ContinuousClock.now
         try insert(record, into: &history)

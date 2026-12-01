@@ -41,6 +41,7 @@ public struct AppMetadata: Codable, Equatable, Sendable {
 public struct RegistryEntry: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public internal(set) var metadata: AppMetadata
+    public internal(set) var updates: UpdateBinding?
     public internal(set) var checkedAt: Date?
     public internal(set) var profileError: ProfileError?
 
@@ -59,6 +60,7 @@ public struct RegistryEntry: Codable, Identifiable, Equatable, Sendable {
 }
 
 public enum RegistryError: String, LocalizedError {
+    case changed = "Запись или источник изменились во время операции."
     case damaged = "Нарушена структура сохранённого реестра."
     case invalid = "Проверьте название, Bundle ID и даты профиля."
     case duplicate = "Запись с таким Bundle ID уже существует."
