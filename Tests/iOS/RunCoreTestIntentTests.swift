@@ -2,6 +2,7 @@ import AppIntents
 import FriendStoreIntents
 import FriendStoreKit
 import FriendStoreModels
+import FriendStoreProfiles
 import XCTest
 
 final class RunCoreTestIntentTests: XCTestCase {
@@ -16,6 +17,18 @@ final class RunCoreTestIntentTests: XCTestCase {
         XCTAssertEqual(latest?.outcome, .success)
         XCTAssertNotNil(latest?.stages?.first?.result.protectedDataAvailable)
         XCTAssertEqual(latest?.stages?.map { $0.result.outcome }, [.success, .success, .success, .success])
+    }
+
+    func testProfileIntentUsesBackgroundModeAndReportsMissingSimulatorProfile() async throws {
+        XCTAssertEqual(CheckProfileExpiryIntent.supportedModes, .background)
+        #if targetEnvironment(simulator)
+        do {
+            _ = try await CheckProfileExpiryIntent().perform()
+            XCTFail("Unsigned simulator test host should have no embedded profile")
+        } catch {
+            XCTAssertEqual(error as? ProfileError, .missing)
+        }
+        #endif
     }
 
     func testIntentReturnsTextAndPersistsItsSource() async throws {

@@ -3,9 +3,9 @@
 ## Через GitHub Actions
 
 1. Откройте вкладку **Actions** в репозитории FriendStore и выберите **FriendStore Core · iOS**. Кнопка **Run workflow** появится, когда файл workflow окажется в ветке по умолчанию и Actions будет включён.
-2. Выберите ветку с нужными изменениями и нажмите **Run workflow**. В публичном репозитории сборка также запускается на Pull Request в `main` и при push в `feat/friendstore-core-0.0.2`.
+2. Выберите ветку с нужными изменениями и нажмите **Run workflow**. В публичном репозитории сборка также запускается на Pull Request в `main` и при push в `feat/friendstore-core-0.0.3`.
 3. Дождитесь успешного завершения задания `build`. В журнале выполнения видны версии Xcode и XcodeGen, итог XCTest и путь к IPA.
-4. В разделе **Artifacts** скачайте `FriendStoreCore-0.0.2-unsigned` и распакуйте внешний ZIP. Внутри будет `FriendStoreCore-0.0.2.ipa`. Срок хранения артефакта — одни сутки.
+4. В разделе **Artifacts** скачайте `FriendStoreCore-0.0.3-unsigned` и распакуйте внешний ZIP. Внутри будет `FriendStoreCore-0.0.3.ipa`. Срок хранения артефакта — одни сутки.
 
 Workflow использует стандартный `macos-15-intel`. GitHub предоставляет стандартные hosted runners бесплатно для публичных репозиториев. В приватном репозитории macOS расходует включённую квоту быстрее Linux. Для нулевого бюджета запускайте сборку там только при доступной бесплатной квоте и включённой блокировке платного расхода в настройках биллинга владельца. Учитывайте и квоту хранилища артефактов. Автоматическая сборка PR включена только для публичных репозиториев. [Условия GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
@@ -25,7 +25,7 @@ XcodeGen создаёт `FriendStoreCore.xcodeproj` из `project.yml`. Скри
 swift test
 ```
 
-SwiftPM собирает `FriendStoreModels`, переносимую часть `FriendStoreKit` и XCTest из `Tests/Core`. Для сетевых тестов используется `URLProtocol` с контролируемыми ответами. Сборку приложения, обработку метаданных App Intents и тест `Tests/iOS` выполняет Xcode на macOS.
+SwiftPM собирает `FriendStoreModels`, переносимые части `FriendStoreKit` и `FriendStoreProfiles` и XCTest из `Tests/Core`. Для сетевых тестов используется `URLProtocol` с контролируемыми ответами. Сборку приложения, обработку метаданных App Intents и тест `Tests/iOS` выполняет Xcode на macOS.
 
 Для локального запуска того же скрипта нужны совместимая macOS, Xcode 26.3, симулятор iOS 26.2, XcodeGen и jq.
 

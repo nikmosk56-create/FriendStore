@@ -1,6 +1,7 @@
 import Combine
 import FriendStoreKit
 import FriendStoreModels
+import FriendStoreProfiles
 import Observation
 import SwiftUI
 
@@ -12,6 +13,12 @@ final class DashboardModel {
     private(set) var journalError: String?
     var message: String?
     private var revision = 0
+
+    private(set) var profile: ProfileCheck?
+
+    func refreshProfile() async {
+        profile = await ProfileMonitor.shared.check()
+    }
 
     func refresh() async {
         revision += 1
@@ -64,7 +71,12 @@ public struct FriendStoreRootView: View {
         }
         .environment(model)
         .environment(\.locale, Locale(identifier: "ru"))
-        .task(id: phase) { if phase == .active { await model.refresh() } }
+        .task(id: phase) {
+            if phase == .active {
+                await model.refresh()
+                await model.refreshProfile()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: OperationRunner.journalChanged).receive(on: RunLoop.main)) { _ in
             Task { await model.refresh() }
         }

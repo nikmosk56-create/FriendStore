@@ -1,4 +1,5 @@
 import FriendStoreKit
+import FriendStoreProfiles
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -21,6 +22,7 @@ struct SettingsView: View {
                             defer { requesting = false }
                             do { try await ResultNotifications.requestPermission() } catch { model.message = error.localizedDescription }
                             authorization = await ResultNotifications.authorization()
+                            await model.refreshProfile()
                         }
                     }
                     .disabled(requesting)
@@ -33,6 +35,24 @@ struct SettingsView: View {
                 Text("Уведомления")
             } footer: {
                 Text("iOS может показать результат после завершения теста. Запись в журнале сохраняется при любом разрешении.")
+            }
+            Section("Профиль этого приложения") {
+                if let profile = model.profile {
+                    switch profile.result {
+                    case .success(let metadata):
+                        LabeledContent("Создан", value: metadata.creation.formatted(date: .numeric, time: .shortened))
+                        LabeledContent("Действует до", value: metadata.expiration.formatted(date: .numeric, time: .shortened))
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            Text(metadata.status(at: context.date))
+                        }
+                        if let reminder = profile.reminder { Text(reminder).font(.footnote) }
+                    case .failure(let error):
+                        Text(error.localizedDescription)
+                    }
+                } else {
+                    Text("Профиль проверяется…")
+                }
+                Button("Проверить профиль") { Task { await model.refreshProfile() } }
             }
             Section("Приложение") {
                 LabeledContent("Название", value: "FriendStore Core")
