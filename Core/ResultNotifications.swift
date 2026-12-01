@@ -12,15 +12,15 @@ public enum ResultNotifications {
         _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
     }
 
-    static func deliver(_ record: RunRecord) async throws {
+    static func deliver(id: UUID, title: String, body: String) async throws {
         switch await authorization() {
         case .authorized, .provisional, .ephemeral: break
         default: return
         }
         let content = UNMutableNotificationContent()
-        content.title = record.kind.title
-        content.body = "\(record.outcome.title). \(record.detail)"
-        let request = UNNotificationRequest(identifier: record.id.uuidString, content: content, trigger: nil)
+        content.title = title
+        content.body = body
+        let request = UNNotificationRequest(identifier: id.uuidString, content: content, trigger: nil)
         try await UNUserNotificationCenter.current().add(request)
     }
 }
@@ -36,9 +36,19 @@ public struct OperationReport: Sendable {
 
 public enum AppOperations {
     public static func run(_ kind: OperationKind, source: LaunchSource) async throws -> OperationReport {
-        let record = try await OperationRunner.shared.run(kind, source: source)
+        let record: RunRecord
         do {
-            try await ResultNotifications.deliver(record)
+            record = try await OperationRunner.shared.run(kind, source: source)
+        } catch {
+            // A locked or unreadable journal can fail before a run can be recorded.
+            let protection = await SystemDiagnostics.protectedData()
+            try? await ResultNotifications.deliver(id: UUID(), title: kind.title,
+                                                  body: "Ошибка доступа к журналу. \(protection.detail)")
+            throw error
+        }
+        do {
+            try await ResultNotifications.deliver(id: record.id, title: record.kind.title,
+                                                  body: "\(record.outcome.title). \(record.detail)")
             return OperationReport(record: record, notificationWarning: nil)
         } catch {
             return OperationReport(record: record, notificationWarning: "Не удалось доставить уведомление. \(error.localizedDescription)")

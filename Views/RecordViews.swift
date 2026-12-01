@@ -4,9 +4,13 @@ import SwiftUI
 extension RunRecord {
     var elapsedText: String {
         guard let value = durationMilliseconds else { return "—" }
-        let milliseconds = value.formatted(.number.locale(Locale(identifier: "ru")).precision(.fractionLength(0...2)))
-        return "\(milliseconds) мс"
+        return formatMilliseconds(value)
     }
+}
+
+private func formatMilliseconds(_ value: Double) -> String {
+    let milliseconds = value.formatted(.number.locale(Locale(identifier: "ru")).precision(.fractionLength(0...2)))
+    return "\(milliseconds) мс"
 }
 
 private extension RunOutcome {
@@ -18,6 +22,7 @@ private extension RunOutcome {
         case .cancelled, .interrupted: "stop.circle"
         case .timedOut: "timer"
         case .failure: "exclamationmark.circle.fill"
+        case .skipped: "forward.end"
         }
     }
 
@@ -27,7 +32,7 @@ private extension RunOutcome {
         case .failure: .red
         case .timedOut, .interrupted: .orange
         case .running: .accentColor
-        case .busy, .cancelled: .secondary
+        case .busy, .cancelled, .skipped: .secondary
         }
     }
 }
@@ -81,6 +86,22 @@ struct RecordDetail: View {
             }
             Section("Идентификатор") {
                 Text(record.id.uuidString).font(.footnote.monospaced()).textSelection(.enabled)
+            }
+            if let stages = record.stages {
+                Section("Этапы") {
+                    ForEach(stages) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(entry.stage.title).font(.headline)
+                            OutcomeLabel(outcome: entry.result.outcome)
+                            Text(entry.result.detail).font(.subheadline)
+                            if let elapsed = entry.durationMilliseconds {
+                                Text(formatMilliseconds(elapsed)).font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
             }
         }
         .navigationTitle("Запись")

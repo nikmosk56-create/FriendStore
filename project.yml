@@ -10,8 +10,8 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "0.0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.0.2"
+    CURRENT_PROJECT_VERSION: "2"
 
 targetTemplates:
   Module:
@@ -32,6 +32,7 @@ targets:
     sources: [Core]
     dependencies:
       - target: FriendStoreModels
+      - sdk: Network.framework
   FriendStoreIntents:
     templates: [Module]
     sources: [Intents]

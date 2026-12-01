@@ -38,10 +38,10 @@ final class OperationRunnerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let entered = AsyncStream<Void>.makeStream()
         let release = AsyncStream<Void>.makeStream()
-        let runner = OperationRunner(directory: root) { _ in
+        let runner = OperationRunner(directory: root) { _, _ in
             entered.continuation.finish()
             for await _ in release.stream {}
-            return "Готово"
+            return StageResult(.success, "Готово")
         }
         let first = Task { try await runner.run(.control, source: .appIntent) }
         for await _ in entered.stream {}
@@ -124,10 +124,10 @@ final class OperationRunnerTests: XCTestCase {
     func testProbeFailureAndTimeoutAreRecorded() async throws {
         let root = directory
         defer { try? FileManager.default.removeItem(at: root) }
-        let runner = OperationRunner(directory: root, budget: .milliseconds(100)) { kind in
-            if kind == .storage { throw CocoaError(.fileWriteOutOfSpace) }
-            try await Task.sleep(for: .seconds(10))
-            return "Готово"
+        let runner = OperationRunner(directory: root, budget: .milliseconds(150)) { stage, _ in
+            if stage == .fileWrite { throw CocoaError(.fileWriteOutOfSpace) }
+            if stage == .https { try await Task.sleep(for: .seconds(10)) }
+            return StageResult(.success, "Готово")
         }
         let failure = try await runner.run(.storage, source: .application)
         let timeout = try await runner.run(.https, source: .application)
@@ -141,12 +141,12 @@ final class OperationRunnerTests: XCTestCase {
         let root = directory
         defer { try? FileManager.default.removeItem(at: root) }
         let entered = AsyncStream<Void>.makeStream()
-        let runner = OperationRunner(directory: root) { kind in
-            if kind == .https {
+        let runner = OperationRunner(directory: root) { stage, _ in
+            if stage == .https {
                 entered.continuation.finish()
                 try await Task.sleep(for: .seconds(10))
             }
-            return "Готово"
+            return StageResult(.success, "Готово")
         }
         let task = Task { try await runner.run(.https, source: .application) }
         for await _ in entered.stream {}
@@ -154,6 +154,8 @@ final class OperationRunnerTests: XCTestCase {
         let cancelled = try await task.value
         let next = try await runner.run(.control, source: .appIntent)
         XCTAssertEqual(cancelled.outcome, .cancelled)
+        XCTAssertEqual(cancelled.stages?.map(\.stage), [.networkPath, .https])
+        XCTAssertEqual(cancelled.stages?.last?.result.outcome, .cancelled)
         XCTAssertEqual(next.outcome, .success)
     }
 }

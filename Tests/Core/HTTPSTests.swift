@@ -1,4 +1,5 @@
 import Foundation
+import FriendStoreModels
 import XCTest
 @testable import FriendStoreKit
 #if canImport(FoundationNetworking)
@@ -15,8 +16,9 @@ final class HTTPSTests: XCTestCase {
     func testHEADUsesHTTPSAndAcceptsSuccessfulResponse() async throws {
         let client = session(StubResponse.self)
         defer { client.invalidateAndCancel() }
-        let detail = try await Diagnostics.checkHTTPS(session: client)
-        XCTAssertTrue(detail.contains("204"))
+        let result = try await Diagnostics.checkHTTPS(session: client)
+        XCTAssertTrue(result.detail.contains("204"))
+        XCTAssertEqual(result.httpStatus, 204)
     }
 
     func testNonSuccessStatusFails() async throws {
@@ -28,6 +30,27 @@ final class HTTPSTests: XCTestCase {
         } catch ProbeError.httpStatus(let code) {
             XCTAssertEqual(code, 503)
         }
+    }
+
+    func testCombinedRunUsesRealFilesAndControlledHTTPResponse() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let client = session(StubResponse.self)
+        defer { client.invalidateAndCancel() }
+        let runner = OperationRunner(directory: root) { stage, id in
+            if stage == .https { return try await Diagnostics.checkHTTPS(session: client) }
+            return try await Diagnostics.perform(stage, runID: id, in: root)
+        }
+        let record = try await runner.run(.combined, source: .application)
+        let stages = try XCTUnwrap(record.stages)
+        XCTAssertEqual(record.outcome, .success)
+        XCTAssertEqual(stages.last?.result.httpStatus, 204)
+        XCTAssertNotNil(stages.last?.durationMilliseconds)
+        #if os(iOS)
+        let path = try XCTUnwrap(stages.first { $0.stage == .networkPath })
+        XCTAssertNotNil(path.result.defaultPath)
+        XCTAssertNotNil(path.result.wifiPath)
+        #endif
     }
 }
 

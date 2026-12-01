@@ -9,7 +9,9 @@ struct DiagnosticsView: View {
             probe(.storage, symbol: "externaldrive", prompt: "Проверить хранилище",
                   explanation: "Запись, чтение и удаление файла в каталоге журнала.")
             probe(.https, symbol: "network", prompt: "Проверить HTTPS",
-                  explanation: "Запрос HEAD к example.com. Ожидание ответа до 8 секунд.")
+                  explanation: "Снимок сетевого пути и Wi-Fi, затем запрос HEAD к example.com.")
+            probe(.combined, symbol: "checklist", prompt: "Запустить комплексный тест",
+                  explanation: "Проверка защищённых данных, файла и сети за один запуск.")
             if let error = model.journalError { Text(error).foregroundStyle(.secondary) }
         }
         .navigationTitle("Диагностика")

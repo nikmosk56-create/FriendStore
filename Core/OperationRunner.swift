@@ -23,16 +23,15 @@ public actor OperationRunner {
     #endif
     public static let journalChanged = Notification.Name("FriendStoreCore.journalChanged")
 
-    typealias Work = @Sendable (OperationKind) async throws -> String
     private let file: JournalFile
     private let budget: Duration
-    private let work: Work
+    private let work: ProbeWork
     private var activeID: UUID?
 
-    init(directory: URL, budget: Duration = .seconds(8), work: Work? = nil) {
+    init(directory: URL, budget: Duration = .seconds(8), work: ProbeWork? = nil) {
         file = JournalFile(directory: directory)
         self.budget = budget
-        self.work = work ?? { try await Diagnostics.perform($0, in: directory) }
+        self.work = work ?? { try await Diagnostics.perform($0, runID: $1, in: directory) }
     }
 
     public func records() throws -> [RunRecord] {
@@ -42,6 +41,10 @@ public actor OperationRunner {
         for index in records.indices where records[index].outcome == .running && records[index].id != activeID {
             records[index].outcome = .interrupted
             records[index].detail = "Начало сохранено, итог отсутствует. Причина и длительность неизвестны."
+            if var stages = records[index].stages, let active = stages.firstIndex(where: { $0.result.outcome == .running }) {
+                stages[active].result = StageResult(.interrupted, "Итог этапа не сохранён.")
+                records[index].stages = stages
+            }
             recovered = true
         }
         if recovered { try save(records) }
@@ -71,58 +74,67 @@ public actor OperationRunner {
         let start = clock.now
         try insert(record, into: &history)
         activeID = record.id
-        defer { activeID = nil }
-
-        do {
-            let deadline = start.advanced(by: budget)
-            record.detail = try await Self.perform(kind, work: work, until: deadline)
-            try Task.checkCancellation()
-            guard clock.now < deadline else { throw ProbeError.deadline }
-            record.outcome = .success
-        } catch {
-            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                record.outcome = .cancelled
-                record.detail = "Выполнение отменено."
-            } else if case ProbeError.deadline = error {
-                record.outcome = .timedOut
-                record.detail = error.localizedDescription
-            } else if (error as? URLError)?.code == .timedOut {
-                record.outcome = .timedOut
-                record.detail = "Сервер не ответил вовремя."
-            } else {
-                record.outcome = .failure
-                record.detail = error.localizedDescription
-            }
+        var cleanupNeeded = false
+        defer {
+            if cleanupNeeded { try? FileManager.default.removeItem(at: Diagnostics.probeFile(in: file.directory)) }
+            activeID = nil
         }
 
-        record.finishedAt = Date()
-        let elapsed = start.duration(to: clock.now).components
-        record.durationMilliseconds = Double(elapsed.seconds) * 1_000 + Double(elapsed.attoseconds) / 1e15
+        let deadline = start.advanced(by: budget)
+        var stages: [StageRecord] = []
+        var wroteFile = false
+        var stopped: StageResult?
+        for stage in kind.plan {
+            stopped = stopped ?? StageExecution.stopReason(at: deadline)
+            var skipReason = stopped?.detail
+            if skipReason == nil, (stage == .fileRead || stage == .fileDelete) && !wroteFile {
+                skipReason = "Запись пробного файла не завершилась."
+            }
+            if let skipReason {
+                stages.append(StageRecord(stage: stage, startedAt: nil, result: StageResult(.skipped, skipReason)))
+                continue
+            }
 
-        // Another caller may have logged a busy result while work was suspended.
-        history = try records()
-        guard let index = history.firstIndex(where: { $0.id == record.id }) else { throw JournalError.missingRecord }
-        history[index] = record
-        try save(history)
+            let pending = StageRecord(stage: stage, startedAt: Date(), result: StageResult(.running, "Этап начат."))
+            // Persist completed stages together with the next start before yielding.
+            record.stages = stages + [pending]
+            try replace(record)
+            if stage == .fileWrite { cleanupNeeded = true }
+            let measured = await StageExecution.measure(pending, runID: record.id, until: deadline, work: work)
+            stages.append(measured)
+            if stage == .fileWrite { wroteFile = measured.result.outcome == .success }
+            if stage == .fileDelete && measured.result.outcome == .success { cleanupNeeded = false }
+            if measured.result.outcome == .cancelled { stopped = measured.result }
+        }
+
+        record.stages = stages
+        let failed = stages.first { [.failure, .timedOut, .cancelled].contains($0.result.outcome) }
+        if let stopped {
+            record.outcome = stopped.outcome
+            record.detail = stopped.detail
+        } else if let failed {
+            record.outcome = failed.result.outcome
+            record.detail = "\(failed.stage.title). \(failed.result.detail)"
+        } else {
+            record.outcome = .success
+            switch kind {
+            case .control, .https: record.detail = stages.last?.result.detail ?? ""
+            case .storage: record.detail = "Файл записан, прочитан без изменений и удалён."
+            case .combined: record.detail = "Файловая и сетевая проверки завершены. Подробности сохранены по этапам."
+            }
+        }
+        record.finishedAt = Date()
+        record.durationMilliseconds = start.duration(to: clock.now).elapsedMilliseconds
+        try replace(record)
         return record
     }
 
-    private static func perform(_ kind: OperationKind, work: @escaping Work,
-                                until deadline: ContinuousClock.Instant) async throws -> String {
-        try await withThrowingTaskGroup(of: String.self) { group in
-            defer { group.cancelAll() }
-            group.addTask {
-                try Task.checkCancellation()
-                return try await work(kind)
-            }
-            group.addTask {
-                try await ContinuousClock().sleep(until: deadline)
-                throw ProbeError.deadline
-            }
-            // The group always contains the probe and its deadline.
-            guard let first = try await group.next() else { throw CancellationError() }
-            return first
-        }
+    private func replace(_ record: RunRecord) throws {
+        // A concurrent caller may have inserted a busy record during a probe.
+        var history = try records()
+        guard let index = history.firstIndex(where: { $0.id == record.id }) else { throw JournalError.missingRecord }
+        history[index] = record
+        try save(history)
     }
 
     private func insert(_ record: RunRecord, into history: inout [RunRecord]) throws {
