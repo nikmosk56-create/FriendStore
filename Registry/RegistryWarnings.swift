@@ -18,6 +18,13 @@ enum RegistryWarnings {
         entry.id == RegistryStore.ownID && hours == 24 ? legacyID : "\(prefix)\(entry.id.uuidString).\(hours)"
     }
 
+    // Use the native Date epoch so fractional deadlines survive a notification round trip.
+    static func restoreReceipt(id: String, timestamp: Double, entries: [String: Date],
+                               receipts: inout [String: Date]) {
+        let deadline = Date(timeIntervalSinceReferenceDate: timestamp)
+        if entries[id] == deadline { receipts[id] = deadline }
+    }
+
     static func selected(_ state: RegistrySnapshot, now: Date) -> [RegistryWarning] {
         var warnings: [RegistryWarning] = []
         for entry in state.entries {
@@ -68,10 +75,15 @@ actor RegistryWarningCenter {
             defaults.set(receipts, forKey: key)
             defaults.removeObject(forKey: "ProfileReminderExpiration")
         }
+        var active: [String: Date] = [:]
+        for entry in state.entries {
+            guard let end = entry.metadata.expiration, end > now else { continue }
+            for hours in [48, 24, 6] { active[RegistryWarnings.identifier(entry, hours: hours)] = end }
+        }
         // Reconstruct the receipt if the process stopped between add() and saving UserDefaults.
         for request in deliveredRequests + pendingRequests where RegistryWarnings.managed(request.identifier) {
             if let timestamp = request.content.userInfo["expiration"] as? Double {
-                receipts[request.identifier] = Date(timeIntervalSince1970: timestamp)
+                RegistryWarnings.restoreReceipt(id: request.identifier, timestamp: timestamp, entries: active, receipts: &receipts)
             }
         }
         let preserved = Set(state.entries.filter { $0.profileError == .unreadable }.flatMap { entry in
@@ -91,11 +103,6 @@ actor RegistryWarningCenter {
         let stale = delivered.filter { RegistryWarnings.managed($0) && !preserved.contains($0) && (current[$0] == nil || receipts[$0] != current[$0]) }
         center.removeDeliveredNotifications(withIdentifiers: Array(stale))
         // Retain already issued receipts for live profiles even when a threshold is toggled off.
-        var active: [String: Date] = [:]
-        for entry in state.entries {
-            guard let end = entry.metadata.expiration, end > now else { continue }
-            for hours in [48, 24, 6] { active[RegistryWarnings.identifier(entry, hours: hours)] = end }
-        }
         receipts = receipts.filter { active[$0.key] == $0.value && !obsolete.contains($0.key) }
         defaults.set(receipts, forKey: key)
         for warning in planned {
@@ -105,7 +112,7 @@ actor RegistryWarningCenter {
                                             leadTime: Double(warning.hours * 3600))
             guard plan != .keep, plan != .clear else { continue }
             let content = UNMutableNotificationContent()
-            content.userInfo = ["expiration": warning.expiration.timeIntervalSince1970]
+            content.userInfo = ["expiration": warning.expiration.timeIntervalSinceReferenceDate]
             content.title = "Истекает срок профиля"
             content.body = "\(warning.name) · до \(warning.expiration.formatted(date: .numeric, time: .shortened))"
             var trigger: UNCalendarNotificationTrigger?

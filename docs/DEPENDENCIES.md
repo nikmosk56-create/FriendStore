@@ -12,11 +12,11 @@
 
 BariStore закрепляет в `scripts/rootshell.mjs` файл worker из другой ревизии rootshell — `e160a75d088127f19054c49b81a59fe204f3c3c1`. В Xcode-проекте этой ревизии версия основного приложения **1.0.17 (182)**. Это привязка тестового инструмента к конкретному worker. Минимальная версия установленного у пользователя хоста и точная ревизия его ZIP из этих данных неизвестны. [Скрипт BariStore](https://github.com/barismd/BariStore/blob/25f161c10df1f84af4bd06cad6ae1ff9b06fbf4f/scripts/rootshell.mjs) · [Ревизия worker](https://github.com/kitknox/rootshell/tree/e160a75d088127f19054c49b81a59fe204f3c3c1)
 
-## Что входит в FriendStore Core 0.0.3
+## Что входит в FriendStore Core 0.0.4
 
 | Этап | Компоненты | Источник учёта |
 | --- | --- | --- |
-| Исполнение | Собственные модули Swift, Foundation, SwiftUI, UIKit, Network, AppIntents, UserNotifications. Модуль профиля написан для FriendStore. | [XcodeGen](../project.yml) · [SwiftPM](../Package.swift) |
+| Исполнение | Собственные модули Swift, Foundation, SwiftUI, UIKit, Network, AppIntents, UserNotifications. Модули профиля и реестра написаны для FriendStore. Для ограниченного чтения Deflate и CRC используется системная zlib (libz в iOS, заголовки zlib1g-dev на Linux). | [XcodeGen](../project.yml) · [SwiftPM](../Package.swift) |
 | Ресурсы | Шрифт IBM Plex Mono, SIL Open Font License 1.1. | [Текст лицензии](../Resources/Fonts/OFL.txt) |
 | Сборка и тесты | Xcode 26.3, XCTest, XcodeGen, jq и стандартный runner GitHub Actions. Эти инструменты не встраиваются в IPA. | [Workflow](../.github/workflows/build.yml) · [Скрипт](../Scripts/build-ios.sh) |
 

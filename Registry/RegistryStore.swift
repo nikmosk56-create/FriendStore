@@ -30,6 +30,12 @@ public actor RegistryStore {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             snapshot = RegistrySnapshot(entries: [], thresholds: [24])
         }
+        guard snapshot.entries.count <= 256, snapshot.thresholds.isSubset(of: [48, 24, 6]),
+              Set(snapshot.entries.map(\.id)).count == snapshot.entries.count,
+              Set(snapshot.entries.map { $0.metadata.bundleID.lowercased() }).count == snapshot.entries.count,
+              snapshot.entries.allSatisfy({ ($0.id == Self.ownID) == ($0.metadata.source == .installed) }) else {
+            throw RegistryError.damaged
+        }
         if !snapshot.entries.contains(where: { $0.id == Self.ownID }) {
             snapshot.entries.append(RegistryEntry(id: Self.ownID, metadata: ownMetadata))
         }

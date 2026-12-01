@@ -59,6 +59,7 @@ public struct RegistryEntry: Codable, Identifiable, Equatable, Sendable {
 }
 
 public enum RegistryError: String, LocalizedError {
+    case damaged = "Нарушена структура сохранённого реестра."
     case invalid = "Проверьте название, Bundle ID и даты профиля."
     case duplicate = "Запись с таким Bundle ID уже существует."
     case own = "Сведения об установленном FriendStore обновляются автоматически."

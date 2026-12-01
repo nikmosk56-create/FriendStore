@@ -123,6 +123,26 @@ final class RegistryTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try Data(contentsOf: path), damaged)
     }
 
+    func testDuplicatePersistedUUIDRejectedBeforeNotificationPlanning() async throws {
+        try await store.put(AppMetadata(name: "Demo", bundleID: "org.demo"))
+        var state = try await store.snapshot()
+        state.entries.append(try XCTUnwrap(state.entries.last))
+        try JSONEncoder().encode(state).write(to: directory.appendingPathComponent("registry-v1.json"))
+        do { _ = try await store.snapshot(); XCTFail("Duplicate UUID") } catch RegistryError.damaged {}
+    }
+
+    func testNotificationReceiptKeepsFractionalDeadlineAndIgnoresObsoleteDelivery() {
+        let end = Date(timeIntervalSinceReferenceDate: 815_000_000.0.nextUp)
+        let id = RegistryWarnings.legacyID
+        var receipts: [String: Date] = [:]
+        RegistryWarnings.restoreReceipt(id: id, timestamp: end.timeIntervalSinceReferenceDate, entries: [id: end], receipts: &receipts)
+        XCTAssertEqual(receipts[id], end)
+        RegistryWarnings.restoreReceipt(id: id, timestamp: end.timeIntervalSinceReferenceDate - 1, entries: [id: end], receipts: &receipts)
+        XCTAssertEqual(receipts[id], end)
+        XCTAssertEqual(ProfileReminder.plan(expiration: end, now: end.addingTimeInterval(-60), allowed: true,
+                                            previousExpiration: receipts[id], hasPending: false), .keep)
+    }
+
     func testWarningThresholdsRenewalAndLegacyIdentifier() async throws {
         let end = now.addingTimeInterval(72 * 3600)
         let metadata = AppMetadata(name: "Self", bundleID: "self", source: .installed, creation: now, expiration: end)

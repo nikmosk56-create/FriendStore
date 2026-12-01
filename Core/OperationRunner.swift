@@ -2,12 +2,13 @@ import Foundation
 import FriendStoreModels
 
 public enum JournalError: LocalizedError {
-    case active, missingRecord
+    case active, missingRecord, unsupportedOperation
     case read(String), write(String)
 
     public var errorDescription: String? {
         switch self {
         case .active: "Дождитесь завершения операции перед очисткой журнала."
+        case .unsupportedOperation: "Для этой операции требуется исполнитель проверки профиля."
         case .missingRecord: "В журнале отсутствует запись о начале операции."
         case .read(let reason): "Не удалось прочитать журнал. \(reason)"
         case .write(let reason): "Не удалось записать журнал. \(reason)"
@@ -60,7 +61,7 @@ public actor OperationRunner {
     }
 
     public func run(_ kind: OperationKind, source: LaunchSource) async throws -> RunRecord {
-        guard !kind.plan.isEmpty else { throw JournalError.missingRecord }
+        guard !kind.plan.isEmpty else { throw JournalError.unsupportedOperation }
         var history = try records()
         var record = RunRecord(kind: kind, source: source)
         if activeID != nil {
@@ -122,7 +123,7 @@ public actor OperationRunner {
             switch kind {
             case .control, .https: record.detail = stages.last?.result.detail ?? ""
             case .storage: record.detail = "Файл записан, прочитан без изменений и удалён."
-            case .ownProfile, .registry: throw JournalError.missingRecord
+            case .ownProfile, .registry: throw JournalError.unsupportedOperation
             case .combined: record.detail = "Файловая и сетевая проверки завершены. Подробности сохранены по этапам."
             }
         }
