@@ -132,7 +132,7 @@ public actor UpdateManager {
             try await journal.check(.packageDownload, source: .application, entryID: id) {
                 let row = try await self.entry(id)
                 guard var binding = row.updates, binding.release == release,
-                      Self.newer(release, than: row.metadata.version) != false else { throw UpdateError.stale }
+                      UpdateStep.canPrepare(release, for: row, at: .now) else { throw UpdateError.stale }
                 let package = try await self.packages.obtain(release, bundleID: row.metadata.bundleID)
                 try Task.checkCancellation()
                 binding.package = package

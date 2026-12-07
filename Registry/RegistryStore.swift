@@ -131,7 +131,8 @@ public actor RegistryStore {
         switch (operation.phase, phase) {
         case (.packageVerified, .awaitingSignature), (.packageVerified, .failed),
              (.awaitingSignature, .handedOff), (.awaitingSignature, .packageVerified),
-             (.awaitingSignature, .failed), (.handedOff, .awaitingInstallation):
+             (.awaitingSignature, .failed), (.awaitingSignature, .awaitingInstallation),
+             (.handedOff, .awaitingInstallation):
             break
         default: throw RegistryError.changed
         }

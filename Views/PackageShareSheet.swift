@@ -51,6 +51,7 @@ struct DeliveryStatus: View {
         if let observation = entry.ownUpdate {
             Section("Последнее изменение FriendStore") {
                 Text(observation.summary)
+                Text(observation.expirationChange)
                 LabeledContent("Обнаружено", value: observation.observedAt.formatted())
             }
         }
