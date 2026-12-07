@@ -29,7 +29,9 @@ public actor PackageManager {
     #endif
     private let directory: URL
     private let transport: any HTTPSFetching
-    private var active = Set<URL>()
+    // Directory enumeration can return a different URL representation on Darwin.
+    // All temporary entries are direct children with unique names in this cache.
+    private var active = Set<String>()
     private let fm = FileManager.default
 
     public init(directory: URL, transport: any HTTPSFetching = HTTPSClient()) {
@@ -50,8 +52,8 @@ public actor PackageManager {
         }
         let temp = directory.appendingPathComponent(UUID().uuidString + ".partial")
         guard fm.createFile(atPath: temp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
-        active.insert(temp)
-        defer { active.remove(temp); try? fm.removeItem(at: temp) }
+        active.insert(temp.lastPathComponent)
+        defer { active.remove(temp.lastPathComponent); try? fm.removeItem(at: temp) }
         try Task.checkCancellation()
         _ = try await transport.fetch(release.url, limit: release.size, into: temp, timeout: 120)
         try Task.checkCancellation()
@@ -92,7 +94,7 @@ public actor PackageManager {
         let file = target.appendingPathComponent("FriendStore-Package.ipa")
         do {
             try fm.copyItem(at: source, to: file)
-            active.insert(target)
+            active.insert(target.lastPathComponent)
             return file
         } catch {
             try? fm.removeItem(at: target)
@@ -102,8 +104,9 @@ public actor PackageManager {
 
     public func releaseHandoffCopy(_ file: URL) {
         let target = file.deletingLastPathComponent()
-        guard active.remove(target) != nil, target.pathExtension == "handoff" else { return }
-        try? fm.removeItem(at: target)
+        let name = target.lastPathComponent
+        guard target.pathExtension == "handoff", active.remove(name) != nil else { return }
+        try? fm.removeItem(at: directory.appendingPathComponent(name, isDirectory: true))
     }
 
     private func cacheURL(_ hash: String) -> URL { directory.appendingPathComponent(hash + ".ipa") }
@@ -113,7 +116,7 @@ public actor PackageManager {
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
         var packages: [(URL, Int, Date)] = []
-        for url in files where !active.contains(url) {
+        for url in files where !active.contains(url.lastPathComponent) {
             if url.pathExtension == "partial" || url.pathExtension == "handoff" { try fm.removeItem(at: url) }
             else if url.pathExtension == "ipa" {
                 let values = try url.resourceValues(forKeys: keys)
@@ -121,12 +124,15 @@ public actor PackageManager {
             }
         }
         var bytes = 0
+        let retainedName = retained?.lastPathComponent
         let order = packages.sorted {
-            if ($0.0 == retained) != ($1.0 == retained) { return $0.0 == retained }
+            if ($0.0.lastPathComponent == retainedName) != ($1.0.lastPathComponent == retainedName) {
+                return $0.0.lastPathComponent == retainedName
+            }
             return $0.2 > $1.2
         }
         for (url, size, date) in order {
-            if url != retained && (bytes + size > 2 * Self.maximumSize || date.timeIntervalSinceNow < -7 * 86_400) {
+            if url.lastPathComponent != retainedName && (bytes + size > 2 * Self.maximumSize || date.timeIntervalSinceNow < -7 * 86_400) {
                 try fm.removeItem(at: url)
             } else { bytes += size }
         }
