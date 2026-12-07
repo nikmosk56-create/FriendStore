@@ -30,7 +30,14 @@ jobs:
       - name: Подготовить XcodeGen
         run: command -v xcodegen || brew install xcodegen
       - name: Запустить XCTest на macOS
-        run: xcrun swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! xcrun swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
+            awk '/error:|XCTAssert|failed [(]|unexpected signal/ && n++ < 10 { gsub(/%/, "%25"); print "::error::" $0 }' "$RUNNER_TEMP/swift-test.log"
+            exit 1
+          fi
+          awk '/Executed [0-9]+ tests?, with/ { last=$0 } END { print "macOS XCTest —" last }' "$RUNNER_TEMP/swift-test.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Запустить XCTest и собрать IPA для iPhone
         run: bash Scripts/build-ios.sh
       - name: Сохранить неподписанный IPA
