@@ -84,6 +84,28 @@ public actor PackageManager {
         return url
     }
 
+    // Keep a private, independent copy while a system activity reads the file.
+    public func makeHandoffCopy(_ receipt: PackageReceipt) throws -> URL {
+        let source = try export(receipt)
+        let target = directory.appendingPathComponent(UUID().uuidString + ".handoff", isDirectory: true)
+        try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        let file = target.appendingPathComponent("FriendStore-Package.ipa")
+        do {
+            try fm.copyItem(at: source, to: file)
+            active.insert(target)
+            return file
+        } catch {
+            try? fm.removeItem(at: target)
+            throw error
+        }
+    }
+
+    public func releaseHandoffCopy(_ file: URL) {
+        let target = file.deletingLastPathComponent()
+        guard active.remove(target) != nil, target.pathExtension == "handoff" else { return }
+        try? fm.removeItem(at: target)
+    }
+
     private func cacheURL(_ hash: String) -> URL { directory.appendingPathComponent(hash + ".ipa") }
 
     public func maintain(keeping retained: URL? = nil) throws {
@@ -92,7 +114,7 @@ public actor PackageManager {
         let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
         var packages: [(URL, Int, Date)] = []
         for url in files where !active.contains(url) {
-            if url.pathExtension == "partial" { try fm.removeItem(at: url) }
+            if url.pathExtension == "partial" || url.pathExtension == "handoff" { try fm.removeItem(at: url) }
             else if url.pathExtension == "ipa" {
                 let values = try url.resourceValues(forKeys: keys)
                 packages.append((url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast))

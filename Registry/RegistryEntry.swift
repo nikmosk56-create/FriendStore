@@ -41,6 +41,8 @@ public struct AppMetadata: Codable, Equatable, Sendable {
 public struct RegistryEntry: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public internal(set) var metadata: AppMetadata
+    public internal(set) var delivery: DeliveryOperation?
+    public internal(set) var ownUpdate: OwnUpdateObservation?
     public internal(set) var updates: UpdateBinding?
     public internal(set) var checkedAt: Date?
     public internal(set) var profileError: ProfileError?

@@ -10,7 +10,7 @@ extension OperationKind {
         case .storage: return storage
         case .https: return network
         case .combined: return storage + network
-        case .ownProfile, .registry, .updateCheck, .packageDownload: return []
+        case .ownProfile, .registry, .updateCheck, .packageDownload, .packageDelivery: return []
         }
     }
 }
