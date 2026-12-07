@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "0.0.5"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.0.6"
+    CURRENT_PROJECT_VERSION: "6"
 
 targetTemplates:
   Module:
@@ -111,6 +111,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: FriendStoreCore
+      - target: FriendStoreViews
+        embed: false
       - target: FriendStoreUpdates
         embed: false
       - target: FriendStorePackages

@@ -12,7 +12,9 @@ struct UpdateDetail: View {
     @State private var checking = false
     @State private var downloading = false
     @State private var confirmation: AppRelease?
-    @State private var shareURL: URL?
+    @State private var shareTicket: HandoffTicket?
+    @State private var preparingShare = false
+    @State private var visible = false
     @State private var notice: String?
 
     var body: some View {
@@ -62,34 +64,18 @@ struct UpdateDetail: View {
                             if let expiry = package.metadata.expiration { LabeledContent("Профиль до", value: expiry.formatted()) }
                             else { Text("В IPA отсутствует профиль") }
                             Text(package.sha256).font(.caption.monospaced()).textSelection(.enabled)
-                            Button("Подготовить IPA к передаче") {
-                                Task {
-                                    do { shareURL = try await PackageManager.shared.export(package) }
-                                    catch { shareURL = nil; notice = error.localizedDescription }
-                                }
-                            }
-                            if let shareURL { ShareLink(item: shareURL) { Label("Передать IPA", systemImage: "square.and.arrow.up") } }
-                            Button("Подпись пакета") {
-                                Task {
-                                    do {
-                                        let file = try await PackageManager.shared.export(package)
-                                        if case let .requiresExternalAction(reason) = try await ExternalProvider().sign(package, file: file) {
-                                            notice = "Требуется внешнее действие. " + reason
-                                        }
-                                    } catch { notice = error.localizedDescription }
-                                }
-                            }
-                            Button("Установка пакета") {
-                                Task {
-                                    do {
-                                        let file = try await PackageManager.shared.export(package)
-                                        if case let .requiresExternalAction(reason) = try await ExternalProvider().install(package, file: file) {
-                                            notice = "Требуется внешнее действие. " + reason
-                                        }
-                                    } catch { notice = error.localizedDescription }
-                                }
-                            }
+                            Button("Передать проверенный IPA…", systemImage: "square.and.arrow.up") {
+                                Task { await share(package) }
+                            }.disabled(preparingShare || shareTicket != nil)
+                            Text("Выберите совместимое приложение или «Сохранить в Файлы». В BariStore откройте Add IPA и выберите сохранённый файл.")
+                                .font(.footnote)
                         }
+                    }
+                }
+                DeliveryStatus(entry: entry) { attempt in
+                    Task {
+                        do { try await PackageHandoff.shared.waitForInstallation(id, attempt: attempt) }
+                        catch { notice = error.localizedDescription }
                     }
                 }
                 Section("История операций") {
@@ -106,7 +92,17 @@ struct UpdateDetail: View {
         .onReceive(NotificationCenter.default.publisher(for: UpdateManager.changed).receive(on: RunLoop.main)) { _ in
             Task { downloading = await UpdateManager.shared.isDownloading(id) }
         }
-        .onChange(of: model.registry?.entries.first(where: { $0.id == id })?.updates?.package?.sha256) { shareURL = nil }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .sheet(item: $shareTicket) { ticket in
+            PackageShareSheet(ticket: ticket) { result in
+                shareTicket = nil
+                Task {
+                    do { try await PackageHandoff.shared.finish(ticket, outcome: result) }
+                    catch { notice = error.localizedDescription }
+                }
+            }.interactiveDismissDisabled()
+        }
         .sheet(isPresented: $editing) {
             SourceForm(id: id, source: model.registry?.entries.first(where: { $0.id == id })?.updates?.source)
         }
@@ -125,6 +121,16 @@ struct UpdateDetail: View {
         .alert("Обновления", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("Закрыть", role: .cancel) {}
         } message: { Text(notice ?? "") }
+    }
+    private func share(_ package: PackageReceipt) async {
+        guard !preparingShare else { return }
+        preparingShare = true
+        defer { preparingShare = false }
+        do {
+            let ticket = try await PackageHandoff.shared.begin(id, package: package)
+            if visible { shareTicket = ticket }
+            else { try await PackageHandoff.shared.finish(ticket, outcome: .cancelled) }
+        } catch { notice = error.localizedDescription }
     }
 }
 

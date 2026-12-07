@@ -3,7 +3,7 @@ name: FriendStore Core · iOS
 on:
   workflow_dispatch:
   push:
-    branches: [feat/friendstore-core-0.0.5]
+    branches: [feat/friendstore-core-0.0.6]
   pull_request:
     branches: [main]
 
@@ -30,14 +30,21 @@ jobs:
       - name: Подготовить XcodeGen
         run: command -v xcodegen || brew install xcodegen
       - name: Запустить XCTest на macOS
-        run: xcrun swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! xcrun swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
+            awk '/error:|XCTAssert|failed [(]|unexpected signal/ && n++ < 10 { gsub(/%/, "%25"); print "::error::" $0 }' "$RUNNER_TEMP/swift-test.log"
+            exit 1
+          fi
+          awk '/Executed [0-9]+ tests?, with/ { last=$0 } END { print "macOS XCTest —" last }' "$RUNNER_TEMP/swift-test.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Запустить XCTest и собрать IPA для iPhone
         run: bash Scripts/build-ios.sh
       - name: Сохранить неподписанный IPA
         uses: actions/upload-artifact@v6
         with:
-          name: FriendStoreCore-0.0.5-unsigned
-          path: build/FriendStoreCore-0.0.5.ipa
+          name: FriendStoreCore-0.0.6-unsigned
+          path: build/FriendStoreCore-0.0.6.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1

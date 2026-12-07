@@ -1,7 +1,7 @@
 import Foundation
 
 public enum OperationKind: String, Codable, Sendable {
-    case control, storage, https, combined, ownProfile, registry, updateCheck, packageDownload
+    case control, storage, https, combined, ownProfile, registry, updateCheck, packageDownload, packageDelivery
 
     public var title: String {
         switch self {
@@ -12,6 +12,7 @@ public enum OperationKind: String, Codable, Sendable {
         case .ownProfile: "Профиль FriendStore"
         case .registry: "Проверка реестра"
         case .updateCheck: "Проверка обновлений"
+        case .packageDelivery: "Передача пакета"
         case .packageDownload: "Загрузка обновления"
         }
     }

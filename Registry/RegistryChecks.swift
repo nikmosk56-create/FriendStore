@@ -17,14 +17,15 @@ public struct RegistryChecks: Sendable {
     let reconcile: @Sendable () async throws -> String
 
     public func own(source: LaunchSource) async throws -> ProfileCheck {
-        try await journal.check(.ownProfile, source: source) {
-            let (_, result) = try await store.check(all: false)
+        try await journal.check(.ownProfile, source: source, entryID: RegistryStore.ownID) {
+            let (state, result) = try await store.check(all: false)
             let warning = await warningResult()
             let check = ProfileCheck(result: result, reminder: warning.detail)
+            let observation = observedChange(in: state)
             switch result {
             case .success(let profile):
-                return (check, StageResult(warning.outcome, "\(profile.status(at: .now)) \(warning.detail)"))
-            case .failure(let error): return (check, StageResult(.failure, error.localizedDescription))
+                return (check, StageResult(warning.outcome, "\(profile.status(at: .now)) \(warning.detail)\(observation)"))
+            case .failure(let error): return (check, StageResult(.failure, error.localizedDescription + observation))
             }
         }
     }
@@ -41,9 +42,19 @@ public struct RegistryChecks: Sendable {
                 text += " FriendStore: \(error.localizedDescription)"
                 outcome = .failure
             }
-            text += " \(warning.detail)"
+            text += " \(warning.detail)" + observedChange(in: state)
             return (text, StageResult(outcome, text))
         }
+    }
+
+    private func observedChange(in state: RegistrySnapshot) -> String {
+        guard let own = state.entries.first(where: { $0.id == RegistryStore.ownID }),
+              let event = own.ownUpdate, event.observedAt == own.checkedAt else { return "" }
+        var detail = " " + event.summary
+        if let operation = own.delivery, operation.phase == .installationConfirmed, operation.changedAt == own.checkedAt {
+            detail += " " + operation.detail
+        }
+        return detail
     }
 
     private func warningResult() async -> StageResult {

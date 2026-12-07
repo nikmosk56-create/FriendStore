@@ -81,8 +81,11 @@ public actor RegistryStore {
         }
         var entry = RegistryEntry(id: key, metadata: info, checkedAt: now)
         if let prior = state.entries.first(where: { $0.id == key }),
-           prior.metadata.bundleID == info.bundleID, let previous = prior.updates {
-            entry.updates = prior.metadata.version == info.version ? previous : UpdateBinding(source: previous.source)
+           prior.metadata.bundleID == info.bundleID {
+            entry.delivery = prior.delivery
+            if let previous = prior.updates {
+                entry.updates = prior.metadata.version == info.version ? previous : UpdateBinding(source: previous.source)
+            }
         }
         if let index = state.entries.firstIndex(where: { $0.id == key }) { state.entries[index] = entry }
         else { state.entries.append(entry) }
@@ -104,6 +107,40 @@ public actor RegistryStore {
               state.entries[index].updates?.generation == binding.generation else { throw RegistryError.changed }
         state.entries[index].updates = binding
         try save(state)
+    }
+
+    public func beginDelivery(_ id: UUID, package: PackageReceipt) throws -> DeliveryOperation {
+        var state = try snapshot()
+        guard let index = state.entries.firstIndex(where: { $0.id == id }),
+              state.entries[index].updates?.package == package,
+              state.entries[index].metadata.bundleID == package.metadata.bundleID else { throw RegistryError.changed }
+        let operation = DeliveryOperation(id: UUID(), bundleID: package.metadata.bundleID,
+                                          version: package.metadata.version, sha256: package.sha256,
+                                          previousVersion: state.entries[index].metadata.version, phase: .packageVerified,
+                                          detail: "Проверяем сохранённый IPA перед передачей.", changedAt: .now)
+        state.entries[index].delivery = operation
+        try save(state)
+        return operation
+    }
+
+    @discardableResult
+    public func moveDelivery(_ id: UUID, attempt: UUID, to phase: DeliveryPhase, detail: String) throws -> DeliveryOperation {
+        var state = try snapshot()
+        guard let index = state.entries.firstIndex(where: { $0.id == id }),
+              var operation = state.entries[index].delivery, operation.id == attempt else { throw RegistryError.changed }
+        switch (operation.phase, phase) {
+        case (.packageVerified, .awaitingSignature), (.packageVerified, .failed),
+             (.awaitingSignature, .handedOff), (.awaitingSignature, .packageVerified),
+             (.awaitingSignature, .failed), (.handedOff, .awaitingInstallation):
+            break
+        default: throw RegistryError.changed
+        }
+        operation.phase = phase
+        operation.detail = detail
+        operation.changedAt = .now
+        state.entries[index].delivery = operation
+        try save(state)
+        return operation
     }
 
     public func remove(_ id: UUID) throws {
@@ -152,6 +189,7 @@ public actor RegistryStore {
         else if old.metadata.version != info.version, let binding = old.updates {
             state.entries[index].updates = UpdateBinding(source: binding.source)
         }
+        state.entries[index].observeInstalled(info, error: state.entries[index].profileError, at: now)
         state.entries[index].metadata = info
         for i in state.entries.indices where all || i == index { state.entries[i].checkedAt = now }
         try save(state)

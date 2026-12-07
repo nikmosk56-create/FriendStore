@@ -123,7 +123,7 @@ public actor OperationRunner {
             switch kind {
             case .control, .https: record.detail = stages.last?.result.detail ?? ""
             case .storage: record.detail = "Файл записан, прочитан без изменений и удалён."
-            case .ownProfile, .registry, .updateCheck, .packageDownload: throw JournalError.unsupportedOperation
+            case .ownProfile, .registry, .updateCheck, .packageDownload, .packageDelivery: throw JournalError.unsupportedOperation
             case .combined: record.detail = "Файловая и сетевая проверки завершены. Подробности сохранены по этапам."
             }
         }
