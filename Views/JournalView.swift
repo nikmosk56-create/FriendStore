@@ -20,6 +20,10 @@ struct JournalView: View {
     @State private var exporting = false
     @State private var document: JournalDocument?
 
+    private var cannotClear: Bool {
+        (model.records.isEmpty && model.journalError == nil) || model.records.contains { $0.outcome == .running }
+    }
+
     var body: some View {
         List {
             if !model.records.isEmpty {
@@ -56,7 +60,7 @@ struct JournalView: View {
                     }
                     .disabled(model.records.isEmpty)
                     Button("Очистить журнал", systemImage: "trash", role: .destructive) { confirmingClear = true }
-                        .disabled((model.records.isEmpty && model.journalError == nil) || model.activeKind != nil)
+                        .disabled(cannotClear)
                 } label: {
                     Label("Действия с журналом", systemImage: "ellipsis.circle")
                 }
