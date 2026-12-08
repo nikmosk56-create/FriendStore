@@ -8,16 +8,18 @@ public actor RegistryStore {
     public static let shared = RegistryStore(
         directory: URL.applicationSupportDirectory.appendingPathComponent("FriendStoreCore"),
         ownBundleID: Bundle.main.bundleIdentifier ?? "org.friendstore.core",
-        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        originalID: "org.friendstore.core", version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     )
     #endif
     private let directory: URL
+    private let originalID: String?
     private let ownMetadata: AppMetadata
     private let readOwn: @Sendable () throws -> ProfileMetadata
 
-    init(directory: URL, ownBundleID: String, version: String,
+    init(directory: URL, ownBundleID: String, originalID: String? = nil, version: String,
          readOwn: @escaping @Sendable () throws -> ProfileMetadata = { try ProfileMetadata.readOwnProfile() }) {
         self.directory = directory
+        self.originalID = originalID
         ownMetadata = AppMetadata(name: "FriendStore Core", bundleID: ownBundleID, version: version, source: .installed)
         self.readOwn = readOwn
     }
@@ -39,10 +41,11 @@ public actor RegistryStore {
         if !snapshot.entries.contains(where: { $0.id == Self.ownID }) {
             snapshot.entries.append(RegistryEntry(id: Self.ownID, metadata: ownMetadata))
         }
+        if let index = snapshot.entries.firstIndex(where: { $0.id == Self.ownID }) { snapshot.entries[index].originalID = originalID }
         return snapshot
     }
 
-    private func save(_ state: RegistrySnapshot) throws {
+    func save(_ state: RegistrySnapshot) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(state).write(to: file, options: .atomic)
         NotificationCenter.default.post(name: Self.changed, object: nil)
@@ -50,6 +53,10 @@ public actor RegistryStore {
 
     @discardableResult
     public func put(_ input: AppMetadata, editing id: UUID? = nil, now: Date = .now) throws -> UUID {
+        try put(input, editing: id, now: now, package: nil)
+    }
+
+    private func put(_ input: AppMetadata, editing id: UUID?, now: Date, package: PackageReceipt?) throws -> UUID {
         var info = input
         info.name = info.name.trimmingCharacters(in: .whitespacesAndNewlines)
         info.bundleID = info.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,14 +90,33 @@ public actor RegistryStore {
         if let prior = state.entries.first(where: { $0.id == key }),
            prior.metadata.bundleID == info.bundleID {
             entry.delivery = prior.delivery
+            entry.localPackage = prior.localPackage
+            entry.mappedID = prior.mappedID
+            entry.providerObservation = prior.providerObservation
+            entry.providerRequest = prior.providerRequest
             if let previous = prior.updates {
                 entry.updates = prior.metadata.version == info.version ? previous : UpdateBinding(source: previous.source)
             }
         }
+        if let package { entry.localPackage = package }
         if let index = state.entries.firstIndex(where: { $0.id == key }) { state.entries[index] = entry }
         else { state.entries.append(entry) }
         try save(state)
         return key
+    }
+
+    public func remember(_ package: PackageReceipt) throws -> UUID {
+        let ownPackageID = originalID ?? ownMetadata.bundleID
+        guard package.metadata.bundleID == ownPackageID else {
+            return try put(package.metadata, editing: nil, now: .now, package: package)
+        }
+        let id = Self.ownID
+        var state = try snapshot()
+        guard let index = state.entries.firstIndex(where: { $0.id == id }),
+              state.entries[index].packageID == package.metadata.bundleID else { throw RegistryError.mismatch }
+        state.entries[index].localPackage = package
+        try save(state)
+        return id
     }
 
     public func bind(_ id: UUID, to source: UpdateSource?) throws {
@@ -112,9 +138,9 @@ public actor RegistryStore {
     public func beginDelivery(_ id: UUID, package: PackageReceipt) throws -> DeliveryOperation {
         var state = try snapshot()
         guard let index = state.entries.firstIndex(where: { $0.id == id }),
-              state.entries[index].updates?.package == package,
-              state.entries[index].metadata.bundleID == package.metadata.bundleID else { throw RegistryError.changed }
-        let operation = DeliveryOperation(id: UUID(), bundleID: package.metadata.bundleID,
+              (state.entries[index].updates?.package == package || state.entries[index].localPackage == package),
+              state.entries[index].packageID == package.metadata.bundleID else { throw RegistryError.changed }
+        let operation = DeliveryOperation(id: UUID(), bundleID: state.entries[index].metadata.bundleID,
                                           version: package.metadata.version, sha256: package.sha256,
                                           previousVersion: state.entries[index].metadata.version, phase: .packageVerified,
                                           detail: "Проверяем сохранённый IPA перед передачей.", changedAt: .now)

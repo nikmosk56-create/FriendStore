@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>FriendStore Core</string>
+    <string>FriendStore</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -26,6 +26,8 @@
     <true/>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+    <key>LSApplicationQueriesSchemes</key>
+    <array><string>sideinstaller</string><string>localdevvpn</string></array>
     <key>UIAppFonts</key>
     <array><string>IBMPlexMono-Medium.ttf</string></array>
     <key>UILaunchScreen</key>

@@ -1,7 +1,14 @@
 import Foundation
 
 public enum OperationKind: String, Codable, Sendable {
-    case control, storage, https, combined, ownProfile, registry, updateCheck, packageDownload, packageDelivery
+    case control, storage, https, combined, ownProfile, registry, updateCheck, packageDownload, packageDelivery, provider
+
+    public var isWorkflow: Bool {
+        switch self {
+        case .control, .storage, .https, .combined: false
+        default: true
+        }
+    }
 
     public var title: String {
         switch self {
@@ -12,6 +19,7 @@ public enum OperationKind: String, Codable, Sendable {
         case .ownProfile: "Профиль FriendStore"
         case .registry: "Проверка реестра"
         case .updateCheck: "Проверка обновлений"
+        case .provider: "Операция SideInstaller"
         case .packageDelivery: "Передача пакета"
         case .packageDownload: "Загрузка обновления"
         }

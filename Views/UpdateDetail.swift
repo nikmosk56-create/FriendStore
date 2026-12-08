@@ -5,6 +5,9 @@ import SwiftUI
 struct UpdateDetail: View {
     @Environment(DashboardModel.self) private var model
     let id: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var mapping = ""
+    @State private var removing = false
 
     var body: some View {
         List {
@@ -14,7 +17,7 @@ struct UpdateDetail: View {
                     LabeledContent(entry.metadata.source == .installed ? "Версия приложения" : "Версия в реестре",
                                    value: entry.metadata.version.isEmpty ? "Неизвестна" : entry.metadata.version)
                     if let expiration = entry.metadata.expiration {
-                        LabeledContent("Профиль записи до", value: expiration.formatted())
+                        LabeledContent(entry.id == RegistryStore.ownID ? "Собственный профиль до" : "Профиль из файла до", value: expiration.formatted())
                     }
                     TimelineView(.periodic(from: .now, by: 60)) { clock in
                         UpdateControls(entry: entry, now: clock.date)
@@ -31,22 +34,43 @@ struct UpdateDetail: View {
                             .disabled(model.busyUpdates.contains(id))
                     }
                 }
-                if let package = entry.updates?.package {
-                    Section("Проверенный пакет") {
+                if let package = entry.availablePackage {
+                    Section("Проверенный IPA") {
+                        LabeledContent("Исходный Bundle ID", value: package.metadata.bundleID)
                         LabeledContent("Версия IPA", value: package.metadata.version)
-                        LabeledContent("Проверен", value: package.verifiedAt.formatted())
-                        if let expiry = package.metadata.expiration { LabeledContent("Профиль IPA до", value: expiry.formatted()) }
-                        else { Text("В IPA отсутствует профиль") }
                         Text(package.sha256).font(.caption.monospaced()).textSelection(.enabled)
                         if UpdateStep.next(for: entry, at: .now) != .share(package) {
-                            Button("Передать сохранённый IPA версии \(package.metadata.version)…") {
-                                Task { await model.presentPackage(package, for: id) }
+                            Button("Установить через SideInstaller…") {
+                                Task { await model.launchProvider(.install, id: id, package: package) }
                             }
                         }
-                        Text("Для BariStore сохраните IPA в «Файлы», затем выберите его через Add IPA.")
-                            .font(.footnote)
+                        Button("Экспортировать IPA…") { Task { await model.presentPackage(package, for: id) } }
                     }
                 }
+                Section("Профиль на устройстве") {
+                    if entry.id != RegistryStore.ownID {
+                        TextField("Bundle ID из SideInstaller", text: $mapping)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Связать установленный идентификатор") {
+                            Task {
+                                do { try await RegistryStore.shared.mapInstalledID(id, value: mapping) }
+                                catch { model.message = error.localizedDescription }
+                            }
+                        }.disabled(mapping.isEmpty || mapping == entry.installedID)
+                    }
+                    if let target = entry.installedID {
+                        LabeledContent("Фактический ID", value: target)
+                        Button("Продлить через SideInstaller") { Task { await model.launchProvider(.refresh, id: id) } }
+                    }
+                    if let observation = entry.providerObservation {
+                        LabeledContent("Срок по данным команды", value: observation.expiration.formatted())
+                        LabeledContent("Получено", value: observation.received.formatted())
+                    }
+                    if let request = entry.providerRequest {
+                        LabeledContent("Команда", value: request.action.shortcut)
+                        Text(request.state.title)
+                    }
+                }.onAppear { mapping = entry.mappedID ?? "" }
                 DeliveryStatus(entry: entry) { attempt in
                     Task {
                         do { try await PackageHandoff.shared.waitForInstallation(id, attempt: attempt) }
@@ -59,6 +83,20 @@ struct UpdateDetail: View {
                     ForEach(rows) { row in
                         NavigationLink { RecordDetail(record: row) } label: { RecordRow(record: row) }
                     }
+                }
+                if entry.id != RegistryStore.ownID {
+                    Button("Убрать из реестра", role: .destructive) { removing = true }
+                        .confirmationDialog("Удалить локальную запись об этом приложении?", isPresented: $removing, titleVisibility: .visible) {
+                            Button("Убрать запись", role: .destructive) {
+                                Task {
+                                    do {
+                                        try await RegistryStore.shared.remove(id)
+                                        await model.updateWarnings()
+                                        dismiss()
+                                    } catch { model.message = error.localizedDescription }
+                                }
+                            }
+                        }
                 }
             } else { Text("Запись удалена") }
         }

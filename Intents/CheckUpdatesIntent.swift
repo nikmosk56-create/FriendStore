@@ -11,3 +11,5 @@ public struct CheckUpdatesIntent: AppIntent {
         .result(value: try await UpdateManager.shared.checkAll(source: .appIntent))
     }
 }
+
+public struct FriendStoreIntentsPackage: AppIntentsPackage {}

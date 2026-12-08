@@ -2,7 +2,7 @@ import Foundation
 import FriendStoreProfiles
 
 public enum DeliveryPhase: String, Codable, Sendable {
-    case packageVerified, awaitingSignature, handedOff, awaitingInstallation, installationConfirmed, failed
+    case packageVerified, awaitingSignature, handedOff, awaitingInstallation, providerObserved, installationConfirmed, failed
 
     public var title: String {
         switch self {
@@ -10,6 +10,7 @@ public enum DeliveryPhase: String, Codable, Sendable {
         case .awaitingSignature: "Ожидается подпись"
         case .handedOff: "Передан внешнему инструменту"
         case .awaitingInstallation: "Ожидается установка"
+        case .providerObserved: "Команда сообщила ожидаемую версию"
         case .installationConfirmed: "Установка подтверждена"
         case .failed: "Операция завершилась ошибкой"
         }

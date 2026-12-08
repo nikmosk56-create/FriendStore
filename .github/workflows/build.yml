@@ -2,8 +2,14 @@ name: FriendStore Core · iOS
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Опубликовать v0.1.0 после тестов (владелец, ветка main)"
+        type: boolean
+        required: false
+        default: false
   push:
-    branches: [feat/friendstore-core-0.0.7]
+    branches: [feat/friendstore-mvp-0.1.0]
   pull_request:
     branches: [main]
 
@@ -16,8 +22,7 @@ concurrency:
 
 jobs:
   build:
-    # Private repositories use a manual run after the owner checks their free allowance.
-    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    if: github.event.repository.private == false
     runs-on: macos-15-intel
     timeout-minutes: 30
     env:
@@ -43,8 +48,38 @@ jobs:
       - name: Сохранить неподписанный IPA
         uses: actions/upload-artifact@v6
         with:
-          name: FriendStoreCore-0.0.7-unsigned
-          path: build/FriendStoreCore-0.0.7.ipa
+          name: FriendStoreCore-0.1.0-unsigned
+          path: build/FriendStoreCore-0.1.0.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  release:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: friendstore-release-v0.1.0
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: FriendStoreCore-0.1.0-unsigned
+          path: dist
+      - name: Опубликовать проверенный IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          ipa=FriendStoreCore-0.1.0.ipa
+          unzip -tq "$ipa"
+          sha256sum "$ipa" > "$ipa.sha256"
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v0.1.0" --jq 'map(select(.ref == "refs/tags/v0.1.0")) | length')
+          [[ "$existing" == 0 ]]
+          gh release create v0.1.0 "$ipa" "$ipa.sha256" --target "$GITHUB_SHA" \
+            --title "FriendStore 0.1.0" --notes "Неподписанный IPA. Контрольная сумма относится к файлу IPA."

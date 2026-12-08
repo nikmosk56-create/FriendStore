@@ -20,6 +20,10 @@ struct JournalView: View {
     @State private var exporting = false
     @State private var document: JournalDocument?
 
+    private var cannotClear: Bool {
+        (model.records.isEmpty && model.journalError == nil) || model.records.contains { $0.outcome == .running }
+    }
+
     var body: some View {
         List {
             if !model.records.isEmpty {
@@ -49,14 +53,14 @@ struct JournalView: View {
                     Button("Экспорт JSON", systemImage: "square.and.arrow.up") {
                         Task {
                             do {
-                                document = JournalDocument(data: try await OperationRunner.shared.export())
+                                document = JournalDocument(data: try await OperationRunner.shared.export(workflowsOnly: true))
                                 exporting = true
                             } catch { model.message = error.localizedDescription }
                         }
                     }
                     .disabled(model.records.isEmpty)
                     Button("Очистить журнал", systemImage: "trash", role: .destructive) { confirmingClear = true }
-                        .disabled((model.records.isEmpty && model.journalError == nil) || model.activeKind != nil)
+                        .disabled(cannotClear)
                 } label: {
                     Label("Действия с журналом", systemImage: "ellipsis.circle")
                 }

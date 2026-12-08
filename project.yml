@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "0.0.7"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "8"
 
 targetTemplates:
   Module:
@@ -36,7 +36,6 @@ targets:
     sources: [Core]
     dependencies:
       - target: FriendStoreModels
-      - sdk: Network.framework
   FriendStoreRegistry:
     templates: [Module]
     sources: [Registry]

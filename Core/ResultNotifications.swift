@@ -25,34 +25,4 @@ public enum ResultNotifications {
     }
 }
 
-public struct OperationReport: Sendable {
-    public let record: RunRecord
-    public let notificationWarning: String?
-
-    public var summary: String {
-        [record.detail, notificationWarning].compactMap { $0 }.joined(separator: " ")
-    }
-}
-
-public enum AppOperations {
-    public static func run(_ kind: OperationKind, source: LaunchSource) async throws -> OperationReport {
-        let record: RunRecord
-        do {
-            record = try await OperationRunner.shared.run(kind, source: source)
-        } catch {
-            // A locked or unreadable journal can fail before a run can be recorded.
-            let protection = await SystemDiagnostics.protectedData()
-            try? await ResultNotifications.deliver(id: UUID(), title: kind.title,
-                                                  body: "Ошибка доступа к журналу. \(protection.detail)")
-            throw error
-        }
-        do {
-            try await ResultNotifications.deliver(id: record.id, title: record.kind.title,
-                                                  body: "\(record.outcome.title). \(record.detail)")
-            return OperationReport(record: record, notificationWarning: nil)
-        } catch {
-            return OperationReport(record: record, notificationWarning: "Не удалось доставить уведомление. \(error.localizedDescription)")
-        }
-    }
-}
 #endif

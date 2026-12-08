@@ -34,9 +34,10 @@ public struct RegistryChecks: Sendable {
         try await journal.check(.registry, source: source) {
             let (state, own) = try await store.check(all: true)
             let now = Date()
-            let counts = Dictionary(grouping: state.entries) { $0.status(at: now) }
+            let visible = state.entries.filter(\.managed)
+            let counts = Dictionary(grouping: visible) { $0.status(at: now) }
             let warning = await warningResult()
-            var text = "Проверено записей: \(state.entries.count). Истекают: \(counts[.expiring]?.count ?? 0). Истекли: \(counts[.expired]?.count ?? 0). Без профиля: \(counts[.missing]?.count ?? 0)."
+            var text = "Проверено записей: \(visible.count). Истекают: \(counts[.expiring]?.count ?? 0). Истекли: \(counts[.expired]?.count ?? 0). Без профиля: \(counts[.missing]?.count ?? 0)."
             var outcome = warning.outcome
             if case let .failure(error) = own {
                 text += " FriendStore: \(error.localizedDescription)"
