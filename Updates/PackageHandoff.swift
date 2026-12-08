@@ -65,7 +65,7 @@ public actor PackageHandoff {
         }
     }
 
-    public func finish(_ ticket: HandoffTicket, outcome: ShareOutcome) async throws {
+    public func finish(_ ticket: HandoffTicket, outcome: ShareOutcome, waitForResult: Bool = false) async throws {
         guard tickets[ticket.entryID]?.id == ticket.id else { return }
         // Keep the entry reserved until the result is saved; UIKit can dismiss twice.
         guard preparing.insert(ticket.entryID).inserted else { return }
@@ -76,7 +76,7 @@ public actor PackageHandoff {
                 let result: StageResult
                 switch outcome {
                 case .completed:
-                    phase = .handedOff
+                    phase = waitForResult ? .awaitingInstallation : .handedOff
                     result = StageResult(.success, "iOS сообщила о завершении передачи. Если IPA сохранён в «Файлы», выберите его во внешнем инструменте.")
                 case .cancelled:
                     phase = .packageVerified

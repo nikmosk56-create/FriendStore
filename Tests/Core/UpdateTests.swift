@@ -83,6 +83,65 @@ final class UpdateTests: XCTestCase, @unchecked Sendable {
         return id
     }
 
+    func testUpdateStepsResumeAfterDiscoveryDownloadAndDelivery() async throws {
+        let bytes = try ipa()
+        let id = try await configure(bytes)
+        func row() async throws -> RegistryEntry {
+            let reopened = RegistryStore(directory: directory, ownBundleID: "org.self", version: "5")
+            let snapshot = try await reopened.snapshot()
+            return try XCTUnwrap(snapshot.entries.first { $0.id == id })
+        }
+        let before = try await row()
+        XCTAssertEqual(UpdateStep.next(for: before, at: .now), .check)
+        _ = try await manager.check(id, source: .application)
+        let found = try await row()
+        XCTAssertEqual(UpdateStep.next(for: found, at: .now), .download(release(bytes)))
+        let package = try await manager.download(id, confirmed: release(bytes))
+        let ready = try await row()
+        XCTAssertEqual(UpdateStep.next(for: ready, at: .now), .share(package))
+
+        let handoff = PackageHandoff(registry: registry, packages: packages, journal: journal)
+        let ticket = try await handoff.begin(id, package: package)
+        try await handoff.finish(ticket, outcome: .completed, waitForResult: true)
+        let waiting = try await row()
+        XCTAssertEqual(UpdateStep.next(for: waiting, at: .now), .waiting)
+        XCTAssertEqual(waiting.delivery?.phase, .awaitingInstallation)
+        XCTAssertEqual(waiting.metadata.version, "1.0")
+        var binding = try XCTUnwrap(waiting.updates)
+        let newer = AppRelease(version: "3", url: asset, size: 15, sha256: String(repeating: "b", count: 64))
+        binding.release = newer
+        try await registry.commit(binding, for: id)
+        let changed = try await row()
+        XCTAssertEqual(UpdateStep.next(for: changed, at: .now), .download(newer))
+    }
+
+    func testPrepareBeforeExpiryWithoutChangingProfileOrDowngrading() async throws {
+        let bytes = try ipa()
+        let id = try await configure(bytes)
+        let now = Date()
+        let expiry = now.addingTimeInterval(86400)
+        let metadata = AppMetadata(name: "Demo", bundleID: "org.demo", version: "2.0", source: .manual,
+                                   creation: now.addingTimeInterval(-86400), expiration: expiry)
+        try await registry.put(metadata, editing: id)
+        _ = try await manager.check(id, source: .application)
+        _ = try await manager.download(id, confirmed: release(bytes))
+        let state = try await registry.snapshot()
+        let entry = try XCTUnwrap(state.entries.first { $0.id == id })
+        XCTAssertEqual(entry.metadata.expiration, expiry)
+        XCTAssertNil(entry.delivery)
+        XCTAssertTrue(entry.needsProfileUpdate(at: now))
+        XCTAssertTrue(entry.needsProfileUpdate(at: expiry))
+        XCTAssertFalse(entry.needsProfileUpdate(at: now.addingTimeInterval(-172801)))
+        let older = AppRelease(version: "1", url: asset, size: bytes.count, sha256: release(bytes).sha256)
+        XCTAssertFalse(UpdateStep.canPrepare(older, for: entry, at: now))
+        let noDigest = AppRelease(version: "3", url: asset, size: bytes.count, sha256: nil)
+        var binding = try XCTUnwrap(entry.updates)
+        binding.release = noDigest
+        try await registry.commit(binding, for: id)
+        let after = try await registry.snapshot()
+        XCTAssertEqual(UpdateStep.next(for: try XCTUnwrap(after.entries.first { $0.id == id }), at: now), .missingDigest)
+    }
+
     func testGitHubStableReleaseSelectsNamedIPAAndReadsDigest() async throws {
         let source = UpdateSource.github(repository: "demo/repo", asset: "Demo.ipa")
         let url = try ReleaseCatalog.endpoint(source)

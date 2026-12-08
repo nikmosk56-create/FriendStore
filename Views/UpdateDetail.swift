@@ -1,6 +1,3 @@
-import Combine
-import FriendStoreModels
-import FriendStorePackages
 import FriendStoreRegistry
 import FriendStoreUpdates
 import SwiftUI
@@ -8,14 +5,6 @@ import SwiftUI
 struct UpdateDetail: View {
     @Environment(DashboardModel.self) private var model
     let id: UUID
-    @State private var editing = false
-    @State private var checking = false
-    @State private var downloading = false
-    @State private var confirmation: AppRelease?
-    @State private var shareTicket: HandoffTicket?
-    @State private var preparingShare = false
-    @State private var visible = false
-    @State private var notice: String?
 
     var body: some View {
         List {
@@ -24,117 +13,60 @@ struct UpdateDetail: View {
                     Text(entry.metadata.bundleID).font(.footnote.monospaced())
                     LabeledContent(entry.metadata.source == .installed ? "Версия приложения" : "Версия в реестре",
                                    value: entry.metadata.version.isEmpty ? "Неизвестна" : entry.metadata.version)
-                    LabeledContent("Источник обновлений", value: entry.updates?.source.label ?? "Не выбран")
-                    Button("Настроить источник") { editing = true }
-                }
-                if let binding = entry.updates {
-                    Section("Обновление") {
-                        if let date = binding.checkedAt { LabeledContent("Проверено", value: date.formatted()) }
-                        if let error = binding.lastError { Text(error).foregroundStyle(.red) }
-                        Button("Проверить обновления", systemImage: "arrow.clockwise") {
-                            Task {
-                                checking = true
-                                defer { checking = false }
-                                do { _ = try await UpdateManager.shared.check(id, source: .application) }
-                                catch { notice = error.localizedDescription }
-                            }
-                        }.disabled(checking || downloading)
-                        if let release = binding.release {
-                            LabeledContent("Версия источника", value: release.version)
-                            let newer = UpdateManager.newer(release, than: entry.metadata.version)
-                            Text(newer == true ? "Доступно обновление" : newer == false ? "Более новой версии нет" : "Сравнение версий недоступно")
-                            LabeledContent("Размер", value: ByteCountFormatter.string(fromByteCount: Int64(release.size), countStyle: .file))
-                            if release.sha256 == nil { Text("Издатель не указал SHA-256.") }
-                            if !downloading && newer != false {
-                                Button("Загрузить обновление", systemImage: "arrow.down.circle") { confirmation = release }
-                                    .disabled(release.sha256 == nil || checking)
-                            }
-                        }
-                        if downloading {
-                            ProgressView("Загружается и проверяется…")
-                            Button("Отменить загрузку", role: .cancel) { Task { await UpdateManager.shared.cancel(id) } }
-                        } else if let last = model.records.first(where: { $0.registryEntryID == id && $0.kind == .packageDownload }) {
-                            LabeledContent("Последняя загрузка", value: last.outcome.title)
-                        }
+                    if let expiration = entry.metadata.expiration {
+                        LabeledContent("Профиль записи до", value: expiration.formatted())
                     }
-                    if let package = binding.package {
-                        Section("Проверенный пакет") {
-                            LabeledContent("Версия IPA", value: package.metadata.version)
-                            LabeledContent("Проверен", value: package.verifiedAt.formatted())
-                            if let expiry = package.metadata.expiration { LabeledContent("Профиль до", value: expiry.formatted()) }
-                            else { Text("В IPA отсутствует профиль") }
-                            Text(package.sha256).font(.caption.monospaced()).textSelection(.enabled)
-                            Button("Передать проверенный IPA…", systemImage: "square.and.arrow.up") {
-                                Task { await share(package) }
-                            }.disabled(preparingShare || shareTicket != nil)
-                            Text("Выберите совместимое приложение или «Сохранить в Файлы». В BariStore откройте Add IPA и выберите сохранённый файл.")
-                                .font(.footnote)
+                    TimelineView(.periodic(from: .now, by: 60)) { clock in
+                        UpdateControls(entry: entry, now: clock.date)
+                    }
+                }
+                Section("Источник обновлений") {
+                    LabeledContent("Источник", value: entry.updates?.source.label ?? "Не выбран")
+                    Button("Настроить источник") { model.sourceEntry = entry }
+                    if let binding = entry.updates {
+                        if let date = binding.checkedAt { LabeledContent("Проверено", value: date.formatted()) }
+                        if let release = binding.release { LabeledContent("Версия источника", value: release.version) }
+                        if let error = binding.lastError { Text(error).foregroundStyle(.red) }
+                        Button("Проверить источник снова") { Task { await model.checkUpdate(id) } }
+                            .disabled(model.busyUpdates.contains(id))
+                    }
+                }
+                if let package = entry.updates?.package {
+                    Section("Проверенный пакет") {
+                        LabeledContent("Версия IPA", value: package.metadata.version)
+                        LabeledContent("Проверен", value: package.verifiedAt.formatted())
+                        if let expiry = package.metadata.expiration { LabeledContent("Профиль IPA до", value: expiry.formatted()) }
+                        else { Text("В IPA отсутствует профиль") }
+                        Text(package.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                        if UpdateStep.next(for: entry, at: .now) != .share(package) {
+                            Button("Передать сохранённый IPA версии \(package.metadata.version)…") {
+                                Task { await model.presentPackage(package, for: id) }
+                            }
                         }
+                        Text("Для BariStore сохраните IPA в «Файлы», затем выберите его через Add IPA.")
+                            .font(.footnote)
                     }
                 }
                 DeliveryStatus(entry: entry) { attempt in
                     Task {
                         do { try await PackageHandoff.shared.waitForInstallation(id, attempt: attempt) }
-                        catch { notice = error.localizedDescription }
+                        catch { model.message = error.localizedDescription }
                     }
                 }
                 Section("История операций") {
                     let rows = model.records.filter { $0.registryEntryID == id }
-                    if rows.isEmpty { Text("Проверок и загрузок ещё не было").foregroundStyle(.secondary) }
+                    if rows.isEmpty { Text("История пуста").foregroundStyle(.secondary) }
                     ForEach(rows) { row in
                         NavigationLink { RecordDetail(record: row) } label: { RecordRow(record: row) }
                     }
                 }
             } else { Text("Запись удалена") }
         }
-        .navigationTitle("Обновления")
-        .task { downloading = await UpdateManager.shared.isDownloading(id) }
-        .onReceive(NotificationCenter.default.publisher(for: UpdateManager.changed).receive(on: RunLoop.main)) { _ in
-            Task { downloading = await UpdateManager.shared.isDownloading(id) }
-        }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .sheet(item: $shareTicket) { ticket in
-            PackageShareSheet(ticket: ticket) { result in
-                shareTicket = nil
-                Task {
-                    do { try await PackageHandoff.shared.finish(ticket, outcome: result) }
-                    catch { notice = error.localizedDescription }
-                }
-            }.interactiveDismissDisabled()
-        }
-        .sheet(isPresented: $editing) {
-            SourceForm(id: id, source: model.registry?.entries.first(where: { $0.id == id })?.updates?.source)
-        }
-        .confirmationDialog("Загрузить IPA?", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-                            presenting: confirmation) { release in
-            Button("Загрузить") {
-                Task {
-                    do { _ = try await UpdateManager.shared.download(id, confirmed: release) }
-                    catch is CancellationError { notice = "Загрузка отменена." }
-                    catch { notice = error.localizedDescription }
-                }
-            }
-        } message: { release in
-            Text("Версия \(release.version) · \(release.url.host ?? "") · \(release.size) байт")
-        }
-        .alert("Обновления", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("Закрыть", role: .cancel) {}
-        } message: { Text(notice ?? "") }
-    }
-    private func share(_ package: PackageReceipt) async {
-        guard !preparingShare else { return }
-        preparingShare = true
-        defer { preparingShare = false }
-        do {
-            let ticket = try await PackageHandoff.shared.begin(id, package: package)
-            if visible { shareTicket = ticket }
-            else { try await PackageHandoff.shared.finish(ticket, outcome: .cancelled) }
-        } catch { notice = error.localizedDescription }
+        .navigationTitle("Обновление")
     }
 }
 
-private struct SourceForm: View {
+struct SourceForm: View {
     let id: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var github: Bool

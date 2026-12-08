@@ -17,14 +17,19 @@ struct RegistryView: View {
     @State private var importing = false
     @State private var busy = false
     @State private var ascending = true
+    @State private var needsRenewalOnly = false
     @State private var deleting: RegistryEntry?
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { clock in registryList(at: clock.date) }
+    }
+
+    private func registryList(at now: Date) -> some View {
         List {
             if let state = model.registry {
-                TimelineView(.periodic(from: .now, by: 60)) { clock in
+                Group {
                     LabeledContent("Зарегистрировано", value: "\(state.entries.count)")
-                    LabeledContent("Истекают за 48 ч", value: "\(state.entries.filter { $0.status(at: clock.date) == .expiring }.count)")
+                    LabeledContent("Истекают за 48 ч", value: "\(state.entries.filter { $0.status(at: now) == .expiring }.count)")
                 }
                 Button("Проверить все профили", systemImage: "arrow.clockwise") {
                     Task {
@@ -43,22 +48,34 @@ struct RegistryView: View {
                         catch { model.message = error.localizedDescription }
                     }
                 }.disabled(checkingUpdates)
-                Section {
-                    ForEach(ascending ? state.sortedEntries : Array(state.sortedEntries.reversed())) { entry in
-                        NavigationLink { UpdateDetail(id: entry.id) } label: { RegistryCard(entry: entry) }
-                            .swipeActions {
-                                if entry.id != RegistryStore.ownID {
-                                    Button("Удалить", role: .destructive) { deleting = entry }
-                                    Button("Изменить") { form = RegistryFormItem(entryID: entry.id, metadata: entry.metadata) }
-                                }
-                            }
-                            .contextMenu {
-                                if entry.id != RegistryStore.ownID {
-                                    Button("Изменить") { form = RegistryFormItem(entryID: entry.id, metadata: entry.metadata) }
-                                    Button("Удалить", role: .destructive) { deleting = entry }
-                                }
-                            }
+                Picker("Показать приложения", selection: $needsRenewalOnly) {
+                    Text("Все").tag(false)
+                    Text("Срок профиля").tag(true)
+                }.pickerStyle(.segmented)
+                let sorted = ascending ? state.sortedEntries : Array(state.sortedEntries.reversed())
+                let rows = needsRenewalOnly ? sorted.filter { $0.needsProfileUpdate(at: now) } : sorted
+                if needsRenewalOnly {
+                    Text(rows.isEmpty ? "Нет известных профилей, истёкших или истекающих за 48 часов." :
+                         "Профили с истёкшим сроком или остатком до 48 часов.")
+                        .font(.footnote)
+                }
+                ForEach(rows) { entry in
+                    VStack(alignment: .leading, spacing: 8) {
+                        NavigationLink { UpdateDetail(id: entry.id) } label: { RegistryCard(entry: entry, now: now) }
+                        UpdateControls(entry: entry, now: now)
                     }
+                        .swipeActions {
+                            if entry.id != RegistryStore.ownID {
+                                Button("Удалить", role: .destructive) { deleting = entry }
+                                Button("Изменить") { form = RegistryFormItem(entryID: entry.id, metadata: entry.metadata) }
+                            }
+                        }
+                        .contextMenu {
+                            if entry.id != RegistryStore.ownID {
+                                Button("Изменить") { form = RegistryFormItem(entryID: entry.id, metadata: entry.metadata) }
+                                Button("Удалить", role: .destructive) { deleting = entry }
+                            }
+                        }
                 }
             } else { ProgressView("Загрузка реестра…") }
         }
@@ -101,6 +118,7 @@ struct RegistryView: View {
 
 private struct RegistryCard: View {
     let entry: RegistryEntry
+    let now: Date
 
     private func remainingLabel(_ seconds: TimeInterval) -> String {
         guard seconds < 315_576_000_000 else { return "более 10 000 лет" }
@@ -109,25 +127,23 @@ private struct RegistryCard: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { clock in
-            let status = entry.status(at: clock.date)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(entry.metadata.name).font(.headline)
-                Text(entry.metadata.bundleID).font(.caption.monospaced()).textSelection(.enabled)
-                Label(status.rawValue, systemImage: status == .valid ? "checkmark.circle" : "clock")
-                    .foregroundStyle(status == .expired ? Color.red : status == .expiring ? Color.orange : Color.primary)
-                if let remaining = entry.remaining(at: clock.date), let expiration = entry.metadata.expiration {
-                    Text("До \(expiration.formatted(date: .numeric, time: .shortened)) · \(remainingLabel(remaining))")
-                }
-                Text(entry.metadata.source.title + (entry.metadata.version.isEmpty ? "" : " · " + entry.metadata.version))
-                if let release = entry.updates?.release, UpdateManager.newer(release, than: entry.metadata.version) == true {
-                    Label("Доступно обновление \(release.version)", systemImage: "arrow.down.circle").foregroundStyle(.tint)
-                }
-                if entry.metadata.source != .installed { Text("Установка на устройстве не подтверждена") }
-                if let date = entry.checkedAt { Text("Проверено \(date.formatted(date: .numeric, time: .shortened))") }
+        let status = entry.status(at: now)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(entry.metadata.name).font(.headline)
+            Text(entry.metadata.bundleID).font(.caption.monospaced()).textSelection(.enabled)
+            Label(status.rawValue, systemImage: status == .valid ? "checkmark.circle" : "clock")
+                .foregroundStyle(status == .expired ? Color.red : status == .expiring ? Color.orange : Color.primary)
+            if let remaining = entry.remaining(at: now), let expiration = entry.metadata.expiration {
+                Text("До \(expiration.formatted(date: .numeric, time: .shortened)) · \(remainingLabel(remaining))")
             }
-            .font(.footnote)
-            .padding(.vertical, 4)
+            Text(entry.metadata.source.title + (entry.metadata.version.isEmpty ? "" : " · " + entry.metadata.version))
+            if let release = entry.updates?.release, UpdateManager.newer(release, than: entry.metadata.version) == true {
+                Label("Доступно обновление \(release.version)", systemImage: "arrow.down.circle").foregroundStyle(.tint)
+            }
+            if entry.metadata.source != .installed { Text("Установка на устройстве не подтверждена") }
+            if let date = entry.checkedAt { Text("Проверено \(date.formatted(date: .numeric, time: .shortened))") }
         }
+        .font(.footnote)
+        .padding(.vertical, 4)
     }
 }

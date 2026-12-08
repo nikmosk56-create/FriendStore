@@ -4,6 +4,7 @@ import FriendStoreModels
 import FriendStorePackages
 import FriendStoreProfiles
 import FriendStoreRegistry
+import FriendStoreUpdates
 import Observation
 import SwiftUI
 
@@ -14,6 +15,11 @@ final class DashboardModel {
     private(set) var activeKind: OperationKind?
     private(set) var journalError: String?
     var message: String?
+    var shareTicket: HandoffTicket?
+    var sourceEntry: RegistryEntry?
+    var openingShare = false
+    var busyUpdates = Set<UUID>()
+    var downloadingUpdates = Set<UUID>()
     private var revision = 0
 
     private(set) var profile: ProfileCheck?
@@ -91,6 +97,14 @@ public struct FriendStoreRootView: View {
             Tab("Журнал", systemImage: "list.bullet.rectangle") { NavigationStack { JournalView() } }
             Tab("Настройки", systemImage: "gearshape") { NavigationStack { SettingsView() } }
             Tab("Приложения", systemImage: "square.stack.3d.up") { NavigationStack { RegistryView() } }
+        }
+        .sheet(item: $model.shareTicket) { ticket in
+            PackageShareSheet(ticket: ticket) { result in
+                Task { await model.finishSharing(ticket, result: result) }
+            }.interactiveDismissDisabled()
+        }
+        .sheet(item: $model.sourceEntry) { entry in
+            SourceForm(id: entry.id, source: entry.updates?.source)
         }
         .environment(model)
         .environment(\.locale, Locale(identifier: "ru"))

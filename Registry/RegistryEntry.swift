@@ -47,6 +47,11 @@ public struct RegistryEntry: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var checkedAt: Date?
     public internal(set) var profileError: ProfileError?
 
+    public func needsProfileUpdate(at now: Date) -> Bool {
+        let status = status(at: now)
+        return status == .expiring || status == .expired
+    }
+
     public func remaining(at now: Date) -> TimeInterval? {
         guard profileError == nil else { return nil }
         return metadata.expiration.map { max(0, $0.timeIntervalSince(now)) }
