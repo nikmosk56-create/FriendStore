@@ -62,7 +62,7 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
     func start(_ url: URL, timeout: TimeInterval, protocolClasses: [AnyClass]?, continuation: CheckedContinuation<Data, Error>) {
         let configuration = URLSessionConfiguration.ephemeral
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        configuration.httpAdditionalHeaders = ["User-Agent": "FriendStoreCore/0.0.7"]
+        configuration.httpAdditionalHeaders = ["User-Agent": "FriendStoreCore/0.1.0"]
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil

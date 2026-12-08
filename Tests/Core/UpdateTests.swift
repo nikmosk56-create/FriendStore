@@ -211,10 +211,7 @@ final class UpdateTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(records.first?.registryEntryID, id)
         XCTAssertEqual(records.first?.kind, .packageDownload)
         let file = try await packages.export(receipt)
-        guard case .requiresExternalAction = try await ExternalProvider().sign(receipt, file: file),
-              case .requiresExternalAction = try await ExternalProvider().install(receipt, file: file) else {
-            return XCTFail("Unexpected provider completion")
-        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testOfflineAndStaleConsent() async throws {

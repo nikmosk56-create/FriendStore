@@ -12,7 +12,6 @@ import SwiftUI
 @Observable
 final class DashboardModel {
     private(set) var records: [RunRecord] = []
-    private(set) var activeKind: OperationKind?
     private(set) var journalError: String?
     var message: String?
     var shareTicket: HandoffTicket?
@@ -54,28 +53,13 @@ final class DashboardModel {
         do {
             let snapshot = try await OperationRunner.shared.records()
             guard requested == revision else { return }
-            records = snapshot
+            records = snapshot.filter { $0.kind.isWorkflow }
             journalError = nil
         } catch {
             guard requested == revision else { return }
             journalError = error.localizedDescription
             records = []
         }
-    }
-
-    func run(_ kind: OperationKind) async {
-        guard activeKind == nil else { return }
-        activeKind = kind
-        defer { activeKind = nil }
-        do {
-            let report = try await AppOperations.run(kind, source: .application)
-            if report.record.outcome != .success || report.notificationWarning != nil {
-                message = report.summary
-            }
-        } catch {
-            message = error.localizedDescription
-        }
-        await refresh()
     }
 
     func clear() async {
@@ -92,11 +76,9 @@ public struct FriendStoreRootView: View {
 
     public var body: some View {
         TabView {
-            Tab("Главная", systemImage: "waveform.path.ecg") { NavigationStack { HomeView() } }
-            Tab("Диагностика", systemImage: "stethoscope") { NavigationStack { DiagnosticsView() } }
-            Tab("Журнал", systemImage: "list.bullet.rectangle") { NavigationStack { JournalView() } }
+            Tab("Каталог", systemImage: "square.grid.2x2") { NavigationStack { CatalogView() } }
+            Tab("Мои приложения", systemImage: "square.stack.3d.up") { NavigationStack { RegistryView() } }
             Tab("Настройки", systemImage: "gearshape") { NavigationStack { SettingsView() } }
-            Tab("Приложения", systemImage: "square.stack.3d.up") { NavigationStack { RegistryView() } }
         }
         .sheet(item: $model.shareTicket) { ticket in
             PackageShareSheet(ticket: ticket) { result in
@@ -121,7 +103,7 @@ public struct FriendStoreRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: RegistryStore.changed).receive(on: RunLoop.main)) { _ in
             Task { await model.refreshRegistry() }
         }
-        .alert("FriendStore Core", isPresented: Binding(
+        .alert("FriendStore", isPresented: Binding(
             get: { model.message != nil },
             set: { if !$0 { model.message = nil } }
         )) {

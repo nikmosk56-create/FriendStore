@@ -25,7 +25,7 @@ public enum UpdateStep: Equatable, Sendable {
         guard canPrepare(release, for: entry, at: now) else { return pending ?? .check }
         guard let digest = release.sha256, PackageDigest.valid(digest) else { return .missingDigest }
         if let package = binding.package, package.sha256 == digest, package.size == release.size,
-           package.metadata.bundleID == entry.metadata.bundleID,
+           package.metadata.bundleID == entry.packageID,
            let version = AppVersion(package.metadata.version), version == AppVersion(release.version) {
             return .share(package)
         }
@@ -33,7 +33,7 @@ public enum UpdateStep: Equatable, Sendable {
     }
 
     public static func canPrepare(_ release: AppRelease, for entry: RegistryEntry, at now: Date) -> Bool {
-        if let current = AppVersion(entry.metadata.version), let remote = AppVersion(release.version) {
+        if let current = AppVersion(entry.referenceVersion), let remote = AppVersion(release.version) {
             return remote > current || (remote == current && entry.needsProfileUpdate(at: now))
         }
         // Imported records may have no recorded version. Their consent screen

@@ -8,58 +8,24 @@ final class OperationRunnerTests: XCTestCase {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
-    func testControlStorageReopenExportAndClear() async throws {
-        let root = directory
-        defer { try? FileManager.default.removeItem(at: root) }
-        let runner = OperationRunner(directory: root)
-        let control = try await runner.run(.control, source: .appIntent)
-        let storage = try await runner.run(.storage, source: .application)
-        XCTAssertEqual(control.outcome, .success)
-        XCTAssertEqual(storage.outcome, .success)
-        XCTAssertEqual(storage.kind, .storage)
-        XCTAssertNotNil(storage.finishedAt)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(storage.durationMilliseconds), 0)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["journal.json"])
-
-        let reopened = OperationRunner(directory: root)
-        let data = try await reopened.export()
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let records = try decoder.decode([RunRecord].self, from: data)
-        XCTAssertEqual(records.map(\.id), [storage.id, control.id])
-        XCTAssertEqual(records.map(\.source), [.application, .appIntent])
-        try await reopened.clear()
-        let afterClear = try await reopened.records()
-        XCTAssertTrue(afterClear.isEmpty)
+    private func record(_ runner: OperationRunner) async throws -> RunRecord {
+        try await runner.check(.registry, source: .application) { ((), StageResult(.success, "Готово")) }
+        let rows = try await runner.records()
+        return try XCTUnwrap(rows.first)
     }
 
-    func testOverlappingRunAndClearWhileActive() async throws {
+    func testReopenExportAndClear() async throws {
         let root = directory
         defer { try? FileManager.default.removeItem(at: root) }
-        let entered = AsyncStream<Void>.makeStream()
-        let release = AsyncStream<Void>.makeStream()
-        let runner = OperationRunner(directory: root) { _, _ in
-            entered.continuation.finish()
-            for await _ in release.stream {}
-            return StageResult(.success, "Готово")
-        }
-        let first = Task { try await runner.run(.control, source: .appIntent) }
-        for await _ in entered.stream {}
-        defer { release.continuation.finish() }
-        let pending = try await runner.records()
-        XCTAssertEqual(pending.map(\.outcome), [.running])
-        let second = try await runner.run(.control, source: .application)
-        XCTAssertEqual(second.outcome, .busy)
-        do {
-            try await runner.clear()
-            XCTFail("Очистка во время операции должна вернуть ошибку")
-        } catch JournalError.active {}
-        release.continuation.finish()
-        let completed = try await first.value
-        let records = try await runner.records()
-        XCTAssertEqual(completed.outcome, .success)
-        XCTAssertEqual(records.map(\.id), [second.id, completed.id])
-        XCTAssertEqual(records.map(\.outcome), [.busy, .success])
+        let saved = try await record(OperationRunner(directory: root))
+        let reopened = OperationRunner(directory: root)
+        let bytes = try await reopened.export()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertEqual(try decoder.decode([RunRecord].self, from: bytes).first?.id, saved.id)
+        try await reopened.clear()
+        let rows = try await reopened.records()
+        XCTAssertTrue(rows.isEmpty)
     }
 
     func testUnfinishedRunSurvivesRelaunchWithUnknownDuration() async throws {
@@ -86,7 +52,7 @@ final class OperationRunnerTests: XCTestCase {
         try damaged.write(to: file)
         let runner = OperationRunner(directory: root)
         do {
-            _ = try await runner.run(.storage, source: .application)
+            _ = try await record(runner)
             XCTFail("Нечитаемый журнал должен вернуть ошибку")
         } catch JournalError.read {}
         XCTAssertEqual(try Data(contentsOf: file), damaged)
@@ -101,7 +67,7 @@ final class OperationRunnerTests: XCTestCase {
         try Data().write(to: root)
         let runner = OperationRunner(directory: root)
         do {
-            _ = try await runner.run(.control, source: .appIntent)
+            _ = try await record(runner)
             XCTFail("Путь занят файлом")
         } catch is JournalError {}
     }
@@ -116,46 +82,9 @@ final class OperationRunnerTests: XCTestCase {
         }
         try JournalFile(directory: root).save(previous)
         let runner = OperationRunner(directory: root)
-        let fresh = try await runner.run(.control, source: .appIntent)
+        let fresh = try await record(runner)
         let records = try await runner.records()
         XCTAssertEqual(records.map(\.id), [fresh.id] + previous.dropLast().map(\.id))
     }
 
-    func testProbeFailureAndTimeoutAreRecorded() async throws {
-        let root = directory
-        defer { try? FileManager.default.removeItem(at: root) }
-        let runner = OperationRunner(directory: root, budget: .milliseconds(150)) { stage, _ in
-            if stage == .fileWrite { throw CocoaError(.fileWriteOutOfSpace) }
-            if stage == .https { try await Task.sleep(for: .seconds(10)) }
-            return StageResult(.success, "Готово")
-        }
-        let failure = try await runner.run(.storage, source: .application)
-        let timeout = try await runner.run(.https, source: .application)
-        XCTAssertEqual(failure.outcome, .failure)
-        XCTAssertEqual(timeout.outcome, .timedOut)
-        let records = try await runner.records()
-        XCTAssertEqual(records.map(\.outcome), [.timedOut, .failure])
-    }
-
-    func testCancellationReleasesRunner() async throws {
-        let root = directory
-        defer { try? FileManager.default.removeItem(at: root) }
-        let entered = AsyncStream<Void>.makeStream()
-        let runner = OperationRunner(directory: root) { stage, _ in
-            if stage == .https {
-                entered.continuation.finish()
-                try await Task.sleep(for: .seconds(10))
-            }
-            return StageResult(.success, "Готово")
-        }
-        let task = Task { try await runner.run(.https, source: .application) }
-        for await _ in entered.stream {}
-        task.cancel()
-        let cancelled = try await task.value
-        let next = try await runner.run(.control, source: .appIntent)
-        XCTAssertEqual(cancelled.outcome, .cancelled)
-        XCTAssertEqual(cancelled.stages?.map(\.stage), [.networkPath, .https])
-        XCTAssertEqual(cancelled.stages?.last?.result.outcome, .cancelled)
-        XCTAssertEqual(next.outcome, .success)
-    }
 }

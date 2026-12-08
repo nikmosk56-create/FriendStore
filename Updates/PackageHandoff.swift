@@ -22,16 +22,13 @@ public actor PackageHandoff {
     private let registry: RegistryStore
     private let packages: PackageManager
     private let journal: OperationRunner
-    private let signer: any SigningProvider
     private var preparing = Set<UUID>()
     private var tickets: [UUID: HandoffTicket] = [:]
 
-    init(registry: RegistryStore, packages: PackageManager, journal: OperationRunner,
-         signer: any SigningProvider = ExternalProvider()) {
+    init(registry: RegistryStore, packages: PackageManager, journal: OperationRunner) {
         self.registry = registry
         self.packages = packages
         self.journal = journal
-        self.signer = signer
     }
 
     public func begin(_ entryID: UUID, package: PackageReceipt) async throws -> HandoffTicket {
@@ -53,7 +50,7 @@ public actor PackageHandoff {
     private func prepare(_ entryID: UUID, package: PackageReceipt) async throws -> HandoffTicket {
         let attempt = try await registry.beginDelivery(entryID, package: package)
         do {
-            let file = try await signer.prepareForExternalSigning(package, in: packages)
+            let file = try await packages.makeHandoffCopy(package)
             let ticket = HandoffTicket(id: attempt.id, entryID: entryID, file: file)
             tickets[entryID] = ticket
             try await registry.moveDelivery(entryID, attempt: attempt.id, to: .awaitingSignature,

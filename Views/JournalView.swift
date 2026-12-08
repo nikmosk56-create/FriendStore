@@ -49,7 +49,7 @@ struct JournalView: View {
                     Button("Экспорт JSON", systemImage: "square.and.arrow.up") {
                         Task {
                             do {
-                                document = JournalDocument(data: try await OperationRunner.shared.export())
+                                document = JournalDocument(data: try await OperationRunner.shared.export(workflowsOnly: true))
                                 exporting = true
                             } catch { model.message = error.localizedDescription }
                         }

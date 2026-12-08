@@ -5,6 +5,21 @@ import SwiftUI
 import UIKit
 
 extension DashboardModel {
+    func launchProvider(_ action: ProviderAction, id: UUID?, package: PackageReceipt? = nil) async {
+        guard UserDefaults.standard.bool(forKey: "SideInstaller.shortcutsConfigured") else {
+            message = "Откройте Настройки → Настроить команды SideInstaller."
+            return
+        }
+        do {
+            let token = try await SideInstallerProvider.shared.start(action, id: id, selected: package, source: .application)
+            let opened = await UIApplication.shared.open(SideInstallerProvider.shortcutURL(action, token: token))
+            if !opened {
+                try await SideInstallerProvider.shared.openFailed(token)
+                message = "Не удалось открыть «Команды». Проверьте настройку SideInstaller."
+            }
+        } catch { message = error.localizedDescription }
+    }
+
     func checkUpdate(_ id: UUID) async {
         guard busyUpdates.insert(id).inserted else { return }
         defer { busyUpdates.remove(id) }
@@ -19,7 +34,7 @@ extension DashboardModel {
         defer { busyUpdates.remove(id); downloadingUpdates.remove(id) }
         do {
             let package = try await UpdateManager.shared.download(id, confirmed: release)
-            if thenShare { await presentPackage(package, for: id) }
+            if thenShare && UIApplication.shared.applicationState == .active { await launchProvider(.install, id: id, package: package) }
         } catch is CancellationError { message = "Загрузка отменена." }
         catch { message = error.localizedDescription }
         await refreshRegistry()
@@ -77,11 +92,11 @@ struct UpdateControls: View {
         case .download(let release):
             Text("IPA \(release.version) · \(release.url.host ?? "") · \(ByteCountFormatter.string(fromByteCount: Int64(release.size), countStyle: .file))")
                 .font(.footnote)
-            Button("Загрузить и выбрать получателя…") { Task { await model.receive(release, for: entry.id, thenShare: true) } }
+            Button("Загрузить и открыть SideInstaller…") { Task { await model.receive(release, for: entry.id, thenShare: true) } }
             Button("Только подготовить IPA") { Task { await model.receive(release, for: entry.id, thenShare: false) } }
         case .share(let package):
-            Button("Выбрать получателя IPA \(package.metadata.version)…", systemImage: "square.and.arrow.up") {
-                Task { await model.presentPackage(package, for: entry.id) }
+            Button("Установить IPA \(package.metadata.version) через SideInstaller…", systemImage: "arrow.down.app") {
+                Task { await model.launchProvider(.install, id: entry.id, package: package) }
             }.disabled(model.openingShare)
             if entry.delivery?.phase == .failed, let release = entry.updates?.release {
                 Button("Заново загрузить проверенный пакет") { Task { await model.receive(release, for: entry.id, thenShare: false) } }

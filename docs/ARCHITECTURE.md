@@ -1,5 +1,8 @@
 # Архитектура 0.0.5
 
+**Исторический документ.** Для FriendStore 0.1.0 см. [решение по архитектуре](MVP-DESIGN.md), [лицензии и зависимости](MVP-LICENSES.md) и [условия проверки провайдера](MVP-TESTS.md).
+
+
 ```mermaid
 flowchart LR
     Shortcuts["Команды iOS"] --> Intent["Диагностические App Intents"]

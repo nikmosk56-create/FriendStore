@@ -8,20 +8,6 @@ struct IncludedIntentPackages: AppIntentsPackage {
 struct FriendStoreShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: RunCoreTestIntent(),
-            phrases: ["Выполни тест в \(.applicationName)"],
-            shortTitle: "Выполнить тест",
-            systemImageName: "waveform.path.ecg"
-        )
-        AppShortcut(
-            intent: TestHTTPSIntent(), phrases: ["Проверь HTTPS в \(.applicationName)"],
-            shortTitle: "Проверить HTTPS", systemImageName: "network"
-        )
-        AppShortcut(
-            intent: TestStorageIntent(), phrases: ["Проверь хранилище в \(.applicationName)"],
-            shortTitle: "Проверить хранилище", systemImageName: "externaldrive"
-        )
-        AppShortcut(
             intent: CheckUpdatesIntent(), phrases: ["Проверь обновления в \(.applicationName)"],
             shortTitle: "Проверить обновления", systemImageName: "arrow.down.circle"
         )
@@ -32,10 +18,6 @@ struct FriendStoreShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: CheckProfileExpiryIntent(), phrases: ["Проверь срок профиля в \(.applicationName)"],
             shortTitle: "Проверить профиль", systemImageName: "calendar.badge.clock"
-        )
-        AppShortcut(
-            intent: RunBackgroundSuiteIntent(), phrases: ["Выполни комплексный тест в \(.applicationName)"],
-            shortTitle: "Комплексный тест", systemImageName: "checklist"
         )
     }
 }

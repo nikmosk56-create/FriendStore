@@ -28,7 +28,7 @@ enum RegistryWarnings {
     static func selected(_ state: RegistrySnapshot, now: Date) -> [RegistryWarning] {
         var warnings: [RegistryWarning] = []
         for entry in state.entries {
-            guard entry.profileError != .unreadable, let end = entry.metadata.expiration, end > now else { continue }
+            guard entry.profileError != .unreadable, let end = entry.observedExpiry ?? entry.metadata.expiration, end > now else { continue }
             let crossed = state.thresholds.filter { end.timeIntervalSince(now) <= Double($0 * 3600) }.min()
             for hours in state.thresholds {
                 let id = identifier(entry, hours: hours)
@@ -58,7 +58,8 @@ actor RegistryWarningCenter {
         return try await task.value
     }
 
-    private static func apply(_ state: RegistrySnapshot) async throws -> String {
+    private static func apply(_ snapshot: RegistrySnapshot) async throws -> String {
+        let state = RegistrySnapshot(entries: snapshot.entries.filter(\.managed), thresholds: snapshot.thresholds)
         let center = UNUserNotificationCenter.current()
         let permission = await center.notificationSettings().authorizationStatus
         let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
@@ -77,7 +78,7 @@ actor RegistryWarningCenter {
         }
         var active: [String: Date] = [:]
         for entry in state.entries {
-            guard let end = entry.metadata.expiration, end > now else { continue }
+            guard let end = entry.observedExpiry ?? entry.metadata.expiration, end > now else { continue }
             for hours in [48, 24, 6] { active[RegistryWarnings.identifier(entry, hours: hours)] = end }
         }
         // Reconstruct the receipt if the process stopped between add() and saving UserDefaults.

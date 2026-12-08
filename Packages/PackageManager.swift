@@ -76,14 +76,30 @@ public actor PackageManager {
         return PackageReceipt(sha256: digest, size: release.size, metadata: info, verifiedAt: .now)
     }
 
-    public func export(_ receipt: PackageReceipt) throws -> URL {
+    public func importIPA(_ url: URL) throws -> PackageReceipt {
+        guard url.pathExtension.lowercased() == "ipa" else { throw RegistryError.format }
+        let data = try MetadataImport.fileBytes(url)
+        let info = try MetadataImport.ipa(data).metadata
+        let digest = PackageDigest.sha256(data)
+        try maintain()
+        let file = cacheURL(digest)
+        try data.write(to: file, options: .atomic)
+        try maintain(keeping: file)
+        return PackageReceipt(sha256: digest, size: data.count, metadata: info, verifiedAt: .now)
+    }
+
+    public func verifiedBytes(_ receipt: PackageReceipt) throws -> Data {
         guard PackageDigest.valid(receipt.sha256), (1...Self.maximumSize).contains(receipt.size) else { throw PackageError.checksum }
-        let url = cacheURL(receipt.sha256)
-        guard (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == receipt.size else { throw PackageError.unavailable }
-        guard PackageDigest.sha256(try Data(contentsOf: url, options: .mappedIfSafe)) == receipt.sha256 else {
-            throw PackageError.checksum
-        }
-        return url
+        let file = cacheURL(receipt.sha256)
+        guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == receipt.size else { throw PackageError.unavailable }
+        let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
+        guard bytes.count == receipt.size, PackageDigest.sha256(bytes) == receipt.sha256 else { throw PackageError.checksum }
+        return bytes
+    }
+
+    public func export(_ receipt: PackageReceipt) throws -> URL {
+        _ = try verifiedBytes(receipt)
+        return cacheURL(receipt.sha256)
     }
 
     // Keep a private, independent copy while a system activity reads the file.

@@ -22,6 +22,17 @@ public struct ImportedMetadata: Sendable {
 
 public enum MetadataImport {
     public static func read(_ url: URL) throws -> ImportedMetadata {
+        let data = try fileBytes(url)
+        let ext = url.pathExtension.lowercased()
+        if ext == "ipa" { return try ipa(data) }
+        let fields = try ProfileMetadata.importFields(data)
+        let id = fields.bundlePattern.flatMap { $0.contains("*") ? nil : $0 } ?? ""
+        let metadata = AppMetadata(name: id, bundleID: id, source: .profile,
+                                   creation: fields.metadata.creation, expiration: fields.metadata.expiration)
+        return ImportedMetadata(metadata: metadata, bundlePattern: fields.bundlePattern)
+    }
+
+    public static func fileBytes(_ url: URL) throws -> Data {
         #if os(iOS) || os(macOS)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -46,12 +57,7 @@ public enum MetadataImport {
             guard data.count + chunk.count <= limit else { throw RegistryError.size }
             data.append(chunk)
         }
-        if ext == "ipa" { return try ipa(data) }
-        let fields = try ProfileMetadata.importFields(data)
-        let id = fields.bundlePattern.flatMap { $0.contains("*") ? nil : $0 } ?? ""
-        let metadata = AppMetadata(name: id, bundleID: id, source: .profile,
-                                   creation: fields.metadata.creation, expiration: fields.metadata.expiration)
-        return ImportedMetadata(metadata: metadata, bundlePattern: fields.bundlePattern)
+        return data
     }
 
     public static func ipa(_ data: Data) throws -> ImportedMetadata {

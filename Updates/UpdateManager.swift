@@ -40,6 +40,27 @@ public actor UpdateManager {
         self.notify = notify
     }
 
+    public func importFile(_ url: URL) async throws -> UUID {
+        try await journal.check(.packageDownload, source: .application) {
+            let package = try await self.packages.importIPA(url)
+            let id = try await self.registry.remember(package)
+            return (id, StageResult(.success, "Проверен локальный IPA \(package.metadata.bundleID), SHA-256 \(package.sha256)."))
+        }
+    }
+
+    public func preview(_ source: UpdateSource, bundleID: String) async throws -> AppRelease {
+        try await ReleaseCatalog.latest(source, bundleID: bundleID, transport: transport)
+    }
+
+    public func acquire(_ release: AppRelease, from source: UpdateSource, bundleID: String) async throws -> UUID {
+        try await journal.check(.packageDownload, source: .application) {
+            let package = try await self.packages.obtain(release, bundleID: bundleID)
+            let id = try await self.registry.remember(package)
+            try await self.registry.bind(id, to: source)
+            return (id, StageResult(.success, "Пакет \(package.metadata.bundleID) версии \(package.metadata.version) проверен."))
+        }
+    }
+
     public func isDownloading(_ id: UUID) -> Bool { downloading[id] != nil }
     public func cancel(_ id: UUID) { downloading[id]?.cancel() }
 
@@ -68,7 +89,7 @@ public actor UpdateManager {
             guard var binding = row.updates else { throw UpdateError.unbound }
             let release: AppRelease
             do {
-                release = try await ReleaseCatalog.latest(binding.source, bundleID: row.metadata.bundleID,
+                release = try await ReleaseCatalog.latest(binding.source, bundleID: row.packageID,
                                                           transport: self.transport, timeout: timeout)
             } catch {
                 try Task.checkCancellation()
@@ -78,7 +99,7 @@ public actor UpdateManager {
                 throw error
             }
             try Task.checkCancellation()
-            let newer = Self.newer(release, than: row.metadata.version)
+            let newer = Self.newer(release, than: row.referenceVersion)
             binding.checkedAt = Date()
             binding.lastError = nil
             binding.release = release
@@ -103,7 +124,7 @@ public actor UpdateManager {
         batch = true
         defer { batch = false }
         return try await journal.check(.updateCheck, source: source) {
-            let entries = try await self.registry.snapshot().entries.filter { $0.updates != nil }.sorted {
+            let entries = try await self.registry.snapshot().entries.filter { $0.managed && $0.updates != nil }.sorted {
                 ($0.updates?.checkedAt ?? .distantPast, $0.id.uuidString) < ($1.updates?.checkedAt ?? .distantPast, $1.id.uuidString)
             }
             let deadline = ContinuousClock.now.advanced(by: .seconds(22))
@@ -133,7 +154,7 @@ public actor UpdateManager {
                 let row = try await self.entry(id)
                 guard var binding = row.updates, binding.release == release,
                       UpdateStep.canPrepare(release, for: row, at: .now) else { throw UpdateError.stale }
-                let package = try await self.packages.obtain(release, bundleID: row.metadata.bundleID)
+                let package = try await self.packages.obtain(release, bundleID: row.packageID)
                 try Task.checkCancellation()
                 binding.package = package
                 try await self.registry.commit(binding, for: id)

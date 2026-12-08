@@ -11,9 +11,29 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var authorization: UNAuthorizationStatus?
     @State private var requesting = false
+    @State private var providerAvailable = false
+    @AppStorage("SideInstaller.shortcutsConfigured") private var configured = false
 
     var body: some View {
         Form {
+            Section("Провайдер · SideInstaller") {
+                LabeledContent("Обработчик SideInstaller", value: providerAvailable ? "Доступен" : "Не обнаружен")
+                NavigationLink("Настроить команды SideInstaller") {
+                    List {
+                        Text("Используйте официальную копию SideInstaller 2.4.2. Настройте свою учётную запись и необходимые разрешения в провайдере.")
+                        Text("В «Командах» создайте FriendStore Install, FriendStore Refresh и FriendStore Refresh All по инструкции. Имена должны совпадать.")
+                        Text("Install: вход команды → «Получить проверенный IPA FriendStore» → Install IPA от SideInstaller.")
+                        Text("Refresh: вход → «Получить Bundle ID для продления» → выбрать совпадающую запись Get Sideloaded Apps → Refresh App. Для всех записей используйте Refresh All Apps.")
+                        Text("После операции повторите Get Sideloaded Apps и передайте Bundle ID, версию и Expiration Date в «Записать сведения профиля от провайдера» с первоначальным номером запроса.")
+                        Link("Инструкция по действиям и автоматизации", destination: URL(string: "https://github.com/nikmosk56-create/FriendStore/blob/main/docs/MVP-PROVIDER.md")!)
+                        Link("Открыть «Команды»", destination: URL(string: "shortcuts://")!)
+                        Toggle("Я настроил команды", isOn: $configured)
+                    }.navigationTitle("Настройка")
+                }
+                LabeledContent("Настройка владельцем", value: configured ? "Отмечена" : "Требуется")
+                Text("Запрос входа или подтверждения появится в SideInstaller. Автоматизация продления может потребовать разблокировки.")
+                    .font(.footnote)
+            }
             Section {
                 LabeledContent("Разрешение", value: statusText)
                 if authorization == .notDetermined {
@@ -35,7 +55,7 @@ struct SettingsView: View {
             } header: {
                 Text("Уведомления")
             } footer: {
-                Text("iOS может показать результат после завершения теста. Запись в журнале сохраняется при любом разрешении.")
+                Text("iOS может показать результат проверки обновлений. Запись в журнале сохраняется при любом разрешении.")
             }
             Section("Предупреждения о сроках") {
                 ForEach([48, 24, 6], id: \.self) { hours in
@@ -70,14 +90,18 @@ struct SettingsView: View {
                 }
                 Button("Проверить профиль") { Task { await model.refreshProfile() } }
             }
+            Section { NavigationLink("Журнал операций и ошибок") { JournalView() } }
             Section("Приложение") {
-                LabeledContent("Название", value: "FriendStore Core")
+                LabeledContent("Название", value: "FriendStore")
                 LabeledContent("Версия", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                 LabeledContent("Оформление", value: "Системное")
             }
         }
         .navigationTitle("Настройки")
-        .task(id: phase) { if phase == .active { authorization = await ResultNotifications.authorization() } }
+        .task(id: phase) { if phase == .active {
+            providerAvailable = UIApplication.shared.canOpenURL(URL(string: "sideinstaller://")!)
+            authorization = await ResultNotifications.authorization()
+        } }
     }
 
     private var statusText: String {

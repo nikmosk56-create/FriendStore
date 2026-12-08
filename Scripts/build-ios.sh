@@ -66,3 +66,6 @@ ipa="FriendStoreCore-$version.ipa"
 unzip -tq "$run_dir/$ipa"
 mv -f "$run_dir/$ipa" "$build_dir/$ipa"
 printf 'IPA: %s\n' "$build_dir/$ipa"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    (cd "$build_dir" && shasum -a 256 "$ipa") >> "$GITHUB_STEP_SUMMARY"
+fi
