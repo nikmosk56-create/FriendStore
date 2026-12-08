@@ -27,7 +27,7 @@
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>LSApplicationQueriesSchemes</key>
-    <array><string>sideinstaller</string><string>shortcuts</string></array>
+    <array><string>sideinstaller</string><string>localdevvpn</string></array>
     <key>UIAppFonts</key>
     <array><string>IBMPlexMono-Medium.ttf</string></array>
     <key>UILaunchScreen</key>

@@ -113,6 +113,15 @@ extension RegistryStore {
         else { throw RegistryError.changed }
         state.entries[i].providerObservation = ProviderObservation(bundleID: actualID, version: version,
                                                                    expiration: expiration, received: now)
+        if state.entries[i].id != Self.ownID, var delivery = state.entries[i].delivery,
+           delivery.phase == .awaitingInstallation, delivery.version == version,
+           (delivery.bundleID == actualID || delivery.bundleID == state.entries[i].packageID),
+           delivery.changedAt <= request.created || delivery.id == token {
+            delivery.phase = .providerObserved
+            delivery.detail = "Команда вернула версию \(delivery.version) для \(actualID). Запуск приложения проверяется на устройстве."
+            delivery.changedAt = now
+            state.entries[i].delivery = delivery
+        }
         state.entries[i].providerRequest?.state = .reported
         try save(state)
         let comparison = request.previousExpiry.map { old in

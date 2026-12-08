@@ -5,7 +5,9 @@ import SwiftUI
 struct UpdateDetail: View {
     @Environment(DashboardModel.self) private var model
     let id: UUID
+    @Environment(\.dismiss) private var dismiss
     @State private var mapping = ""
+    @State private var removing = false
 
     var body: some View {
         List {
@@ -81,6 +83,20 @@ struct UpdateDetail: View {
                     ForEach(rows) { row in
                         NavigationLink { RecordDetail(record: row) } label: { RecordRow(record: row) }
                     }
+                }
+                if entry.id != RegistryStore.ownID {
+                    Button("Убрать из реестра", role: .destructive) { removing = true }
+                        .confirmationDialog("Удалить локальную запись об этом приложении?", isPresented: $removing, titleVisibility: .visible) {
+                            Button("Убрать запись", role: .destructive) {
+                                Task {
+                                    do {
+                                        try await RegistryStore.shared.remove(id)
+                                        await model.updateWarnings()
+                                        dismiss()
+                                    } catch { model.message = error.localizedDescription }
+                                }
+                            }
+                        }
                 }
             } else { Text("Запись удалена") }
         }

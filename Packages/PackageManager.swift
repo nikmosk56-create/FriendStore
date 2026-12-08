@@ -80,6 +80,7 @@ public actor PackageManager {
         guard url.pathExtension.lowercased() == "ipa" else { throw RegistryError.format }
         let data = try MetadataImport.fileBytes(url)
         let info = try MetadataImport.ipa(data).metadata
+        guard AppVersion(info.version) != nil else { throw PackageError.identity }
         let digest = PackageDigest.sha256(data)
         try maintain()
         let file = cacheURL(digest)

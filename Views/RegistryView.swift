@@ -1,4 +1,5 @@
 import FriendStoreRegistry
+import FriendStoreUpdates
 import SwiftUI
 
 struct RegistryView: View {
@@ -17,6 +18,10 @@ struct RegistryView: View {
                             else if let observation = entry.providerObservation {
                                 Text("По данным команды · \(observation.version ?? "версия неизвестна")")
                             } else { Text("Ожидается результат установки") }
+                            if let release = entry.updates?.release,
+                               UpdateManager.newer(release, than: entry.referenceVersion) == true {
+                                Text("Доступно обновление до \(release.version)")
+                            }
                             if let expiry = entry.observedExpiry {
                                 Text("Профиль до \(expiry.formatted())").foregroundStyle(expiry <= .now ? Color.red : .secondary)
                             }

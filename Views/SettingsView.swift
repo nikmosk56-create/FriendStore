@@ -12,12 +12,14 @@ struct SettingsView: View {
     @State private var authorization: UNAuthorizationStatus?
     @State private var requesting = false
     @State private var providerAvailable = false
+    @State private var vpnAvailable = false
     @AppStorage("SideInstaller.shortcutsConfigured") private var configured = false
 
     var body: some View {
         Form {
             Section("Провайдер · SideInstaller") {
                 LabeledContent("Обработчик SideInstaller", value: providerAvailable ? "Доступен" : "Не обнаружен")
+                LabeledContent("Обработчик LocalDevVPN", value: vpnAvailable ? "Доступен" : "Не обнаружен")
                 NavigationLink("Настроить команды SideInstaller") {
                     List {
                         Text("Используйте официальную копию SideInstaller 2.4.2. Настройте свою учётную запись и необходимые разрешения в провайдере.")
@@ -25,7 +27,7 @@ struct SettingsView: View {
                         Text("Install: вход команды → «Получить проверенный IPA FriendStore» → Install IPA от SideInstaller.")
                         Text("Refresh: вход → «Получить Bundle ID для продления» → выбрать совпадающую запись Get Sideloaded Apps → Refresh App. Для всех записей используйте Refresh All Apps.")
                         Text("После операции повторите Get Sideloaded Apps и передайте Bundle ID, версию и Expiration Date в «Записать сведения профиля от провайдера» с первоначальным номером запроса.")
-                        Link("Инструкция по действиям и автоматизации", destination: URL(string: "https://github.com/nikmosk56-create/FriendStore/blob/main/docs/MVP-PROVIDER.md")!)
+                        Link("Инструкция по действиям и автоматизации", destination: URL(string: "https://github.com/nikmosk56-create/FriendStore/blob/9a8f76de7d8cc45f15452956b2548708cf010e17/docs/MVP-PROVIDER.md")!)
                         Link("Открыть «Команды»", destination: URL(string: "shortcuts://")!)
                         Toggle("Я настроил команды", isOn: $configured)
                     }.navigationTitle("Настройка")
@@ -100,6 +102,7 @@ struct SettingsView: View {
         .navigationTitle("Настройки")
         .task(id: phase) { if phase == .active {
             providerAvailable = UIApplication.shared.canOpenURL(URL(string: "sideinstaller://")!)
+            vpnAvailable = UIApplication.shared.canOpenURL(URL(string: "localdevvpn://")!)
             authorization = await ResultNotifications.authorization()
         } }
     }

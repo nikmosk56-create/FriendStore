@@ -75,6 +75,22 @@ final class SideInstallerProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(row.status(at: day.addingTimeInterval(60)), .expired)
     }
 
+    func testOnlyExpectedVersionChangesDeliveryToProviderObservation() async throws {
+        let (id, _) = try await prepare("org.example.demo")
+        try await store.mapInstalledID(id, value: "org.user.demo")
+        let install = try await provider.start(.install, id: id, source: .application)
+        _ = try await provider.file(install)
+        let expiry = Date().addingTimeInterval(86400)
+        _ = try await provider.report(install, bundleID: "org.user.demo", version: "0.0.7", expiry: expiry)
+        let old = try await store.snapshot().entries.first { $0.id == id }
+        XCTAssertEqual(old?.delivery?.phase, .awaitingInstallation)
+        let check = try await provider.start(.refresh, id: id, source: .application)
+        _ = try await provider.report(check, bundleID: "org.user.demo", version: "0.1.0", expiry: expiry)
+        let new = try await store.snapshot().entries.first { $0.id == id }
+        XCTAssertEqual(new?.delivery?.phase, .providerObserved)
+        XCTAssertNil(ExternalProvider().observedInstallation(for: try XCTUnwrap(new)))
+    }
+
     func testExpiredReplacedOrFailedRequestCannotReadIPA() async throws {
         let (id, _) = try await prepare("org.example.demo")
         let old = try await store.startProvider(.install, entryID: id, now: Date().addingTimeInterval(-86405))

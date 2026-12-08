@@ -47,7 +47,10 @@ public struct SideInstallerProvider: Sendable {
     }
 
     public func report(_ token: UUID, bundleID: String, version: String?, expiry: Date) async throws -> String {
-        try await journal.check(.provider, source: .appIntent) {
+        let entryID = try await store.snapshot().entries.first {
+            $0.providerRequest?.token == token && $0.installedID == bundleID
+        }?.id
+        return try await journal.check(.provider, source: .appIntent, entryID: entryID) {
             let detail = try await store.recordProviderProfile(token, actualID: bundleID, version: version, expiration: expiry)
             return (detail, StageResult(.success, detail))
         }

@@ -2,13 +2,12 @@ import Foundation
 import FriendStoreModels
 
 public enum JournalError: LocalizedError {
-    case active, missingRecord, unsupportedOperation
+    case active, missingRecord
     case read(String), write(String)
 
     public var errorDescription: String? {
         switch self {
         case .active: "Дождитесь завершения операции перед очисткой журнала."
-        case .unsupportedOperation: "Для этой операции требуется исполнитель проверки профиля."
         case .missingRecord: "В журнале отсутствует запись о начале операции."
         case .read(let reason): "Не удалось прочитать журнал. \(reason)"
         case .write(let reason): "Не удалось записать журнал. \(reason)"
@@ -87,7 +86,6 @@ public actor OperationRunner {
     }
 
     private func replace(_ record: RunRecord) throws {
-        // A concurrent caller may have inserted a busy record during a probe.
         var history = try records()
         guard let index = history.firstIndex(where: { $0.id == record.id }) else { throw JournalError.missingRecord }
         history[index] = record
